@@ -1,0 +1,25 @@
+Operations to perform:
+  Apply all migrations: admin, auth, contenttypes, core, sessions
+Running migrations:
+  No migrations to apply.
+Insumos: 0 creados, 26 actualizados (total 26). Precedentes RAG: 0 creados, 8 actualizados (total 8).
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+django: version: 5.2.19, settings: config.settings (from ini)
+rootdir: /app
+configfile: pytest.ini
+plugins: anyio-4.16.0, langsmith-0.14.17, django-4.14.0
+collecting ... collected 10 items
+
+tests/test_fase1_infra_y_modelos.py::test_seed_pobla_insumos_diferenciados_y_precedentes_sin_duplicar PASSED [ 10%]
+tests/test_fase1_infra_y_modelos.py::test_bitacora_encadena_hashes_y_verifica_integridad PASSED [ 20%]
+tests/test_fase1_infra_y_modelos.py::test_alterar_dictamen_sellado_en_bd_rompe_integridad PASSED [ 30%]
+tests/test_fase1_infra_y_modelos.py::test_bitacora_es_append_only PASSED [ 40%]
+tests/test_fase1_infra_y_modelos.py::test_supera_valido_produce_si_cumple PASSED [ 50%]
+tests/test_fase1_infra_y_modelos.py::test_un_no_cumple_produce_no_cumple_y_escape_deja_pendiente PASSED [ 60%]
+tests/test_fase1_infra_y_modelos.py::test_calificacion_invalida_es_rechazada PASSED [ 70%]
+tests/test_fase1_infra_y_modelos.py::test_health_endpoint_reporta_conteos PASSED [ 80%]
+tests/test_fase1_infra_y_modelos.py::test_worker_procesa_evento_expediente_recibido PASSED [ 90%]
+tests/test_fase1_infra_y_modelos.py::test_extensiones_postgres_instaladas PASSED [100%]
+
+============================== 10 passed in 1.57s ==============================

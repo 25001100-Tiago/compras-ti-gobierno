@@ -1,0 +1,30 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app/backend:/app
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install -r /app/requirements.txt
+
+# Docling (extracción avanzada de PDF/Word) es opcional porque instala PyTorch (~2 GB).
+# Construir con: docker compose build --build-arg INSTALL_DOCLING=true backend
+ARG INSTALL_DOCLING=false
+COPY requirements-docling.txt /app/requirements-docling.txt
+RUN if [ "$INSTALL_DOCLING" = "true" ]; then \
+        pip install --extra-index-url https://download.pytorch.org/whl/cpu -r /app/requirements-docling.txt; \
+    fi
+
+COPY . /app
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "python backend/manage.py migrate --noinput && python backend/manage.py runserver 0.0.0.0:8000"]

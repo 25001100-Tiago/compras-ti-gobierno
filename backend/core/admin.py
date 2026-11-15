@@ -1,0 +1,74 @@
+from django.contrib import admin
+
+from .models import (
+    BitacoraGobernanza,
+    CatalogoInsumo,
+    DocumentoPrecedenteRAG,
+    EvaluacionOferta,
+    ExpedienteCompra,
+)
+
+
+@admin.register(CatalogoInsumo)
+class CatalogoInsumoAdmin(admin.ModelAdmin):
+    list_display = ("codigo_insumo", "nombre", "renglon_presupuestario", "area_tecnica")
+    list_filter = ("area_tecnica", "renglon_presupuestario")
+    search_fields = ("codigo_insumo", "nombre", "descripcion_tecnica")
+    exclude = ("embedding",)
+
+
+@admin.register(DocumentoPrecedenteRAG)
+class DocumentoPrecedenteRAGAdmin(admin.ModelAdmin):
+    list_display = ("titulo", "tipo_documento", "area_tecnica")
+    list_filter = ("tipo_documento", "area_tecnica")
+    search_fields = ("titulo", "contenido_markdown")
+    exclude = ("embedding",)
+
+
+class EvaluacionOfertaInline(admin.TabularInline):
+    model = EvaluacionOferta
+    extra = 0
+    fields = ("nombre_proveedor", "nit_proveedor", "monto_ofertado_gtq", "dictamen_binario", "aprobado_por_director")
+    readonly_fields = ("dictamen_binario",)
+
+
+@admin.register(ExpedienteCompra)
+class ExpedienteCompraAdmin(admin.ModelAdmin):
+    list_display = (
+        "codigo_expediente", "unidad_requirente", "area_tecnica", "estado",
+        "salida_de_escape_activa", "aprobado_por_director",
+    )
+    list_filter = ("estado", "area_tecnica", "salida_de_escape_activa", "aprobado_por_director")
+    search_fields = ("codigo_expediente", "unidad_requirente")
+    inlines = [EvaluacionOfertaInline]
+    readonly_fields = ("hash_firma_director", "fecha_firma_director")
+
+
+@admin.register(EvaluacionOferta)
+class EvaluacionOfertaAdmin(admin.ModelAdmin):
+    list_display = ("expediente", "nombre_proveedor", "nit_proveedor", "monto_ofertado_gtq", "dictamen_binario")
+    list_filter = ("dictamen_binario", "salida_de_escape_activa", "aprobado_por_director")
+    search_fields = ("nombre_proveedor", "nit_proveedor", "expediente__codigo_expediente")
+    readonly_fields = ("dictamen_binario", "hash_dictamen_final")
+
+
+@admin.register(BitacoraGobernanza)
+class BitacoraGobernanzaAdmin(admin.ModelAdmin):
+    """Vista de solo lectura: la bitácora es append-only."""
+
+    list_display = ("expediente", "paso_numero", "agente_rol", "fase", "modelo_llm", "hash_corto", "creado_en")
+    list_filter = ("agente_rol", "fase", "modelo_llm")
+    search_fields = ("expediente__codigo_expediente", "hash_actual")
+
+    @admin.display(description="hash")
+    def hash_corto(self, obj: BitacoraGobernanza) -> str:
+        return obj.hash_actual[:16]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

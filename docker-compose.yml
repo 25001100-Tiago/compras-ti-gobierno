@@ -1,0 +1,173 @@
+name: compras-ti-gobierno
+
+# Variables comunes para los contenedores Python. Los valores por defecto permiten levantar el
+# entorno sin .env; en producción se definen en .env (ver .env.example).
+x-python-env: &python-env
+  POSTGRES_DB: ${POSTGRES_DB:-compras_ti}
+  POSTGRES_USER: ${POSTGRES_USER:-compras_user}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-compras_pass}
+  POSTGRES_HOST: ${POSTGRES_HOST:-db}
+  POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+  KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+  MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  MODELO_PRINCIPAL: ${MODELO_PRINCIPAL:-anthropic/claude-3.5-sonnet}
+  MODELO_AUDITOR: ${MODELO_AUDITOR:-openai/gpt-4o-mini}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-inseguro-cambiar}
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-compras_ti}
+      POSTGRES_USER: ${POSTGRES_USER:-compras_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-compras_pass}
+    ports:
+      - "${DB_HOST_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [compras-ti-net]
+
+  kafka:
+    image: apache/kafka:latest
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL: tráfico entre contenedores (kafka:9092). EXTERNAL: clientes en el host (localhost:29092).
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "${KAFKA_HOST_PORT:-9092}:9092"
+      - "29092:29092"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 20s
+    networks: [compras-ti-net]
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.17.2
+    restart: unless-stopped
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --serve-artifacts
+      --host 0.0.0.0 --port 5000
+      --allowed-hosts '*'
+    ports:
+      - "${MLFLOW_HOST_PORT:-5000}:5000"
+    volumes:
+      - mlflowdata:/mlflow
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:5000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    networks: [compras-ti-net]
+
+  mcp-server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.mcp
+    image: compras-ti/mcp-server:dev
+    restart: unless-stopped
+    environment:
+      <<: *python-env
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8765
+    ports:
+      - "${MCP_HOST_PORT:-8765}:8765"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [compras-ti-net]
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    image: compras-ti/backend:dev
+    restart: unless-stopped
+    environment:
+      <<: *python-env
+    ports:
+      - "${BACKEND_HOST_PORT:-8000}:8000"
+    volumes:
+      - ./:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    networks: [compras-ti-net]
+
+  agent-worker:
+    image: compras-ti/backend:dev
+    restart: unless-stopped
+    command: ["python", "backend/manage.py", "procesar_eventos_agentes"]
+    environment:
+      <<: *python-env
+    volumes:
+      - ./:/app
+    depends_on:
+      backend:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: [compras-ti-net]
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
+    environment:
+      VITE_API_URL: http://localhost:${BACKEND_HOST_PORT:-8000}
+    ports:
+      - "${FRONTEND_HOST_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    depends_on:
+      - backend
+    networks: [compras-ti-net]
+
+volumes:
+  pgdata:
+  kafkadata:
+  mlflowdata:
+  frontend_node_modules:
+
+networks:
+  compras-ti-net:
+    name: compras-ti-net
+    driver: bridge

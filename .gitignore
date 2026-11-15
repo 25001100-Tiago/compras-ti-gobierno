@@ -1,0 +1,43 @@
+# Secretos y entorno
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Volúmenes de datos y artefactos locales
+data/
+pgdata/
+mlflow_data/
+mlruns/
+kafka_data/
+media/
+staticfiles/
+backend/media/
+db.sqlite3
+*.sqlite3
+
+# Temporales
+tmp/
+*.tmp
+*.log
+*.swp
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

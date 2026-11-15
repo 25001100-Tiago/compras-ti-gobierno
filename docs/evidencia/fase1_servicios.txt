@@ -1,0 +1,18 @@
+# 2026-11-15T09:22:40-06:00 — docker compose ps
+SERVICE        IMAGE                           STATUS
+agent-worker   compras-ti/backend:dev          Up About a minute
+backend        compras-ti/backend:dev          Up About a minute (healthy)
+db             pgvector/pgvector:pg16          Up 4 minutes (healthy)
+frontend       node:22-alpine                  Up About a minute
+kafka          apache/kafka:latest             Up About a minute (healthy)
+mcp-server     compras-ti/mcp-server:dev       Up About a minute
+mlflow         ghcr.io/mlflow/mlflow:v3.17.2   Up About a minute (healthy)
+
+# GET /api/health (host: BACKEND_HOST_PORT=8010)
+{"status": "ok", "base_datos": "postgresql", "insumos": 26, "precedentes": 8, "precedentes_especificacion": 4, "precedentes_dictamen": 4}
+
+# MLflow /health
+OK
+
+# Prueba E2E Kafka -> agent-worker -> bitácora
+agent-worker-1  | Evento procesado {'tipo': 'EXPEDIENTE_RECIBIDO', 'expediente_id': 1} → {'ignorado': False, 'hash': '56112fa48febeb6c31a7bfff45077382c0ac9a1c3c2644e0c715a8ce3f52604e'}

@@ -1,0 +1,2 @@
+# Dependencia opcional y pesada (instala PyTorch). El extractor usa PyMuPDF + python-docx si no está.
+docling>=2.0
