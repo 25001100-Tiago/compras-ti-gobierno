@@ -47,9 +47,11 @@ def _ranking_hibrido(qs, consulta: str, campos_texto: tuple[str, ...]) -> list[t
             resultados.append((obj, {"semantica": semantica, "lexica": similitud_lexica(consulta, texto)}))
 
     for _, puntajes in resultados:
-        puntajes["total"] = round(PESO_SEMANTICO * puntajes["semantica"] + PESO_LEXICO * puntajes["lexica"], 4)
-        puntajes["semantica"] = round(puntajes["semantica"], 4)
-        puntajes["lexica"] = round(puntajes["lexica"], 4)
+        # float() explícito: pgvector devuelve numpy.float32 en SQLite y no es serializable a JSON.
+        semantica, lexica = float(puntajes["semantica"]), float(puntajes["lexica"])
+        puntajes["total"] = round(PESO_SEMANTICO * semantica + PESO_LEXICO * lexica, 4)
+        puntajes["semantica"] = round(semantica, 4)
+        puntajes["lexica"] = round(lexica, 4)
     resultados.sort(key=lambda r: r[1]["total"], reverse=True)
     return resultados
 
