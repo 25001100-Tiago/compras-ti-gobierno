@@ -48,6 +48,22 @@ Estructura de carpetas:
 - `scripts/` — utilidades de desarrollo (ejecutar pruebas, levantar entorno).
 - `docs/evidencia/` — bitácoras de ejecución de pruebas y capturas para auditoría.
 
+Módulos clave:
+
+| Ruta | Contenido |
+|---|---|
+| `backend/core/models.py` | 5 modelos; `registrar_paso_bitacora`, `sellar_dictamen`, `verificar_integridad_expediente` |
+| `backend/core/embeddings.py` | Embeddings deterministas de 384 dims (feature hashing), sustituibles por un modelo real |
+| `backend/core/eventos.py` | Publicación/consumo de eventos Kafka (`expedientes.eventos`) |
+| `backend/documentos/extractor.py` | PDF/DOCX → secciones Markdown con página (docling → fallback PyMuPDF/python-docx) |
+| `backend/documentos/exportador.py` | `.docx` oficiales: Especificación Técnica y Dictamen Técnico con bloque de firma + hash |
+| `mcp_server/herramientas.py` | Lógica determinista de las 4 herramientas MCP |
+| `mcp_server/server.py` | Servidor FastMCP (`stdio` o `streamable-http` en `:8765/mcp`) |
+
+Herramientas MCP: `buscar_codigo_insumo`, `auditar_sesgo_y_marcas`, `consultar_plantillas_rag`,
+`verificar_regla_producto_superior`. Si devuelven `requiere_revision_humana` / `salida_de_escape`,
+el agente debe activar la Salida de Escape en lugar de decidir por su cuenta.
+
 ## 2. Reglas de gobernanza (NO negociables)
 
 1. **Trazabilidad estricta.** Toda acción de un agente se registra en `BitacoraGobernanza`, que es
@@ -83,5 +99,7 @@ Estructura de carpetas:
 - **Pruebas en `pytest`** (`pytest-django`). Todo cambio incluye pruebas; la rama `main` siempre en verde.
   - Completo (PostgreSQL real): `./scripts/run_tests.sh`
   - Rápido (SQLite, sin Docker): `DJANGO_DB_ENGINE=sqlite pytest` (omite pruebas exclusivas de PostgreSQL).
+- Los comandos `docker compose run` sobre el bind mount se ejecutan con `--user "$(id -u):$(id -g)"`
+  para no dejar archivos propiedad de root en el repositorio.
 - Textos de dominio, modelos y mensajes en español; identificadores sin tildes.
 - Las evidencias de ejecución de pruebas se guardan en `docs/evidencia/`.

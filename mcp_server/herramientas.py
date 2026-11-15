@@ -1,0 +1,420 @@
+"""Lógica determinista (sin LLM) de las herramientas expuestas por el servidor MCP.
+
+Las funciones son puras respecto del LLM: dado el mismo estado de la base de datos y la misma
+entrada, devuelven exactamente la misma salida, lo que permite auditarlas y probarlas.
+Requieren Django configurado (``django.setup()``) para acceder a PostgreSQL vía ORM.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from core.embeddings import generar_embedding, normalizar_texto, similitud_coseno, similitud_lexica
+from core.models import AreaTecnica, CatalogoInsumo, DocumentoPrecedenteRAG
+
+PESO_SEMANTICO = 0.5
+PESO_LEXICO = 0.5
+UMBRAL_CONFIANZA = 0.30
+MARGEN_AMBIGUEDAD = 0.03
+
+
+# =========================================================================== búsqueda híbrida
+def _ranking_hibrido(qs, consulta: str, campos_texto: tuple[str, ...]) -> list[tuple[Any, dict]]:
+    """Ordena un queryset combinando similitud vectorial (pgvector) y léxica (pg_trgm + cobertura)."""
+    from django.db import connection
+
+    emb = generar_embedding(consulta)
+    resultados: list[tuple[Any, dict]] = []
+    if connection.vendor == "postgresql":
+        from django.contrib.postgres.search import TrigramWordSimilarity
+        from pgvector.django import CosineDistance
+
+        anotado = qs.annotate(
+            distancia=CosineDistance("embedding", emb),
+            trigrama=TrigramWordSimilarity(consulta, campos_texto[0]),
+        )
+        for obj in anotado:
+            semantica = 1 - float(obj.distancia) if obj.distancia is not None else 0.0
+            texto = " ".join(getattr(obj, c) for c in campos_texto)
+            lexica = max(float(obj.trigrama or 0), similitud_lexica(consulta, texto))
+            resultados.append((obj, {"semantica": semantica, "lexica": lexica}))
+    else:  # modo SQLite: mismo cálculo en Python
+        for obj in qs:
+            texto = " ".join(getattr(obj, c) for c in campos_texto)
+            semantica = similitud_coseno(emb, list(obj.embedding)) if obj.embedding is not None else 0.0
+            resultados.append((obj, {"semantica": semantica, "lexica": similitud_lexica(consulta, texto)}))
+
+    for _, puntajes in resultados:
+        puntajes["total"] = round(PESO_SEMANTICO * puntajes["semantica"] + PESO_LEXICO * puntajes["lexica"], 4)
+        puntajes["semantica"] = round(puntajes["semantica"], 4)
+        puntajes["lexica"] = round(puntajes["lexica"], 4)
+    resultados.sort(key=lambda r: r[1]["total"], reverse=True)
+    return resultados
+
+
+def _validar_area(area_tecnica: str) -> str | None:
+    area = (area_tecnica or "").strip().lower()
+    return area if area in AreaTecnica.values else None
+
+
+def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str, limite: int = 5) -> dict:
+    """Búsqueda híbrida (semántica + léxica) de códigos de insumo dentro de un área técnica."""
+    area = _validar_area(area_tecnica)
+    if not area:
+        return {"error": f"area_tecnica inválida '{area_tecnica}'. Use: {', '.join(AreaTecnica.values)}",
+                "candidatos": [], "codigo_recomendado": None, "requiere_revision_humana": True}
+    if not (descripcion_bien or "").strip():
+        return {"error": "descripcion_bien vacía", "candidatos": [], "codigo_recomendado": None,
+                "requiere_revision_humana": True}
+
+    ranking = _ranking_hibrido(
+        CatalogoInsumo.objects.filter(area_tecnica=area), descripcion_bien, ("nombre", "descripcion_tecnica")
+    )
+    # Evita códigos genéricos duplicados: un candidato por código y por nombre normalizado.
+    vistos_codigo: set[str] = set()
+    vistos_nombre: set[str] = set()
+    candidatos: list[dict] = []
+    for insumo, puntajes in ranking:
+        nombre_norm = normalizar_texto(insumo.nombre).strip()
+        if insumo.codigo_insumo in vistos_codigo or nombre_norm in vistos_nombre:
+            continue
+        vistos_codigo.add(insumo.codigo_insumo)
+        vistos_nombre.add(nombre_norm)
+        candidatos.append({
+            "codigo_insumo": insumo.codigo_insumo,
+            "nombre": insumo.nombre,
+            "renglon_presupuestario": insumo.renglon_presupuestario,
+            "area_tecnica": insumo.area_tecnica,
+            "atributos_obligatorios": insumo.atributos_obligatorios,
+            "puntaje": puntajes,
+        })
+        if len(candidatos) >= limite:
+            break
+
+    mejor = candidatos[0]["puntaje"]["total"] if candidatos else 0.0
+    segundo = candidatos[1]["puntaje"]["total"] if len(candidatos) > 1 else 0.0
+    confiable = mejor >= UMBRAL_CONFIANZA
+    ambiguo = len(candidatos) > 1 and (mejor - segundo) < MARGEN_AMBIGUEDAD
+    motivo = None
+    if not confiable:
+        motivo = f"Puntaje máximo {mejor:.2f} menor al umbral {UMBRAL_CONFIANZA}: no hay coincidencia confiable."
+    elif ambiguo:
+        motivo = (f"Los dos mejores candidatos difieren en {mejor - segundo:.3f} (< {MARGEN_AMBIGUEDAD}); "
+                  "se requiere decisión humana para no asignar un código incorrecto.")
+    return {
+        "consulta": descripcion_bien,
+        "area_tecnica": area,
+        "candidatos": candidatos,
+        "codigo_recomendado": candidatos[0]["codigo_insumo"] if candidatos and confiable and not ambiguo else None,
+        "requiere_revision_humana": motivo is not None,
+        "motivo": motivo,
+    }
+
+
+def consultar_plantillas_rag(area_tecnica: str, requerimiento: str, limite: int = 3,
+                             tipo_documento: str = "especificacion") -> dict:
+    """Recupera los precedentes aprobados más similares (por defecto, especificaciones) del área."""
+    area = _validar_area(area_tecnica)
+    if not area:
+        return {"error": f"area_tecnica inválida '{area_tecnica}'", "precedentes": []}
+    qs = DocumentoPrecedenteRAG.objects.filter(area_tecnica=area)
+    if tipo_documento in DocumentoPrecedenteRAG.TipoDocumento.values:
+        qs = qs.filter(tipo_documento=tipo_documento)
+    ambito = "area"
+    if not qs.exists():  # sin precedentes del área: buscar en todo el acervo del mismo tipo
+        qs = DocumentoPrecedenteRAG.objects.filter(tipo_documento=tipo_documento)
+        ambito = "global"
+    ranking = _ranking_hibrido(qs, requerimiento, ("contenido_markdown", "titulo"))[:limite]
+    return {
+        "area_tecnica": area,
+        "ambito_busqueda": ambito,
+        "precedentes": [
+            {
+                "id": doc.pk,
+                "titulo": doc.titulo,
+                "tipo_documento": doc.tipo_documento,
+                "metadatos": doc.metadatos,
+                "puntaje": puntajes,
+                "contenido_markdown": doc.contenido_markdown,
+            }
+            for doc, puntajes in ranking
+        ],
+    }
+
+
+# =========================================================================== auditoría anti-sesgo
+# (patrón, marca canónica, sensible a mayúsculas)
+MARCAS: list[tuple[str, str, bool]] = [
+    (r"intel", "Intel", False), (r"core\s*i[3579]", "Intel", False), (r"xeon", "Intel", False),
+    (r"celeron|pentium", "Intel", False),
+    (r"AMD", "AMD", True), (r"ryzen", "AMD", False), (r"epyc", "AMD", False), (r"radeon", "AMD", False),
+    (r"nvidia|geforce|quadro", "NVIDIA", False),
+    (r"cisco", "Cisco", False), (r"catalyst", "Cisco", False), (r"meraki", "Cisco", False),
+    (r"fortinet|fortigate|forti(?:os|analyzer|manager)", "Fortinet", False),
+    (r"palo\s*alto", "Palo Alto Networks", False), (r"sophos", "Sophos", False),
+    (r"check\s*point", "Check Point", False), (r"sonicwall", "SonicWall", False),
+    (r"juniper", "Juniper", False), (r"aruba", "Aruba", False), (r"ubiquiti|unifi", "Ubiquiti", False),
+    (r"huawei", "Huawei", False), (r"mikrotik", "MikroTik", False),
+    (r"dell", "Dell", False), (r"optiplex|latitude|precision\s+\d|poweredge", "Dell", False),
+    (r"HPE?", "HP", True), (r"hewlett[\s-]*packard", "HP", False),
+    (r"proliant|elitebook|probook|prodesk", "HP", False),
+    (r"lenovo|thinkpad|thinkcentre|thinksystem", "Lenovo", False),
+    (r"apple|macbook|imac|iphone|ipad", "Apple", False),
+    (r"asus", "ASUS", False), (r"acer", "Acer", False), (r"samsung", "Samsung", False),
+    (r"microsoft", "Microsoft", False), (r"windows(?:\s+server)?", "Microsoft", False),
+    (r"office\s*365|microsoft\s*365|azure|sql\s*server", "Microsoft", False),
+    (r"vmware|vsphere|esxi", "VMware", False), (r"oracle", "Oracle", False), (r"IBM", "IBM", True),
+    (r"red\s*hat|rhel", "Red Hat", False), (r"google|gmail", "Google", False),
+    (r"AWS|amazon\s+web\s+services", "Amazon", True),
+    (r"kaspersky|eset|crowdstrike|mcafee|trend\s*micro|bitdefender|symantec", "Antivirus comercial", False),
+    (r"kingston|seagate|western\s+digital", "Almacenamiento comercial", False),
+    # "Canon" se omite a propósito: "canon" es palabra común en español (canon de arrendamiento).
+    (r"epson|xerox|brother|kyocera|ricoh|lexmark", "Impresión comercial", False),
+    (r"APC", "APC", True),
+]
+_MARCAS_RE = [
+    (re.compile(rf"(?<![\w-])(?:{p})(?![\w-])", 0 if sensible else re.IGNORECASE), marca)
+    for p, marca, sensible in MARCAS
+]
+
+_CONTEXTO_PLAZO = re.compile(r"entrega|plazo|implementaci|instalaci|suministr|despacho", re.IGNORECASE)
+_PLAZO_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(horas?|hrs?|h|d[ií]as?)\b", re.IGNORECASE)
+_INMEDIATO_RE = re.compile(r"entrega\s+inmediata|de\s+inmediato|mismo\s+d[ií]a", re.IGNORECASE)
+_DISPONIBILIDAD_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%", re.IGNORECASE)
+_PARES_CONTRADICTORIOS = [
+    (re.compile(r"\bnuev[oa]s?\b", re.I), re.compile(r"reacondicionad|usad[oa]|remanufacturad|segunda\s+mano", re.I),
+     "Se exige equipo nuevo y a la vez se admite reacondicionado/usado."),
+    (re.compile(r"sin\s+sistema\s+operativo", re.I), re.compile(r"sistema\s+operativo\s+(pre)?instalado", re.I),
+     "Se pide 'sin sistema operativo' y 'sistema operativo preinstalado'."),
+]
+
+
+def _recorrer(valor: Any, ruta: str = "$"):
+    if isinstance(valor, dict):
+        for k, v in valor.items():
+            if k == "excepciones_compatibilidad":
+                continue
+            yield from _recorrer(v, f"{ruta}.{k}")
+    elif isinstance(valor, list):
+        for i, v in enumerate(valor):
+            yield from _recorrer(v, f"{ruta}[{i}]")
+    elif isinstance(valor, str):
+        yield ruta, valor
+
+
+def _a_float(texto: str) -> float:
+    return float(texto.replace(",", "."))
+
+
+def auditar_sesgo_y_marcas(especificacion_json: str) -> dict:
+    """Detecta marcas registradas, plazos irrealizables y contradicciones en una especificación."""
+    try:
+        espec = json.loads(especificacion_json) if isinstance(especificacion_json, str) else especificacion_json
+    except json.JSONDecodeError as exc:
+        return {"aprobado": False, "error": f"JSON inválido: {exc}", "hallazgos": [], "total_hallazgos": 0,
+                "excepciones_aplicadas": []}
+
+    excepciones = {}
+    for exc in (espec.get("excepciones_compatibilidad") or []) if isinstance(espec, dict) else []:
+        marca = str(exc.get("marca", "")).strip().lower()
+        justificacion = str(exc.get("justificacion", "")).strip()
+        if marca and len(justificacion) >= 20:
+            excepciones[marca] = justificacion
+
+    hallazgos: list[dict] = []
+    excepciones_aplicadas: list[dict] = []
+    textos = list(_recorrer(espec))
+
+    for ruta, texto in textos:
+        # --- marcas
+        for patron, marca in _MARCAS_RE:
+            for m in patron.finditer(texto):
+                if marca.lower() in excepciones:
+                    excepciones_aplicadas.append({"campo": ruta, "marca": marca, "fragmento": m.group(0),
+                                                  "justificacion": excepciones[marca.lower()]})
+                    continue
+                hallazgos.append({
+                    "tipo": "marca", "severidad": "alta", "campo": ruta, "fragmento": m.group(0), "marca": marca,
+                    "detalle": f"Mención a la marca/línea de producto '{m.group(0)}' ({marca}).",
+                    "sugerencia": "Sustituir por la característica técnica medible equivalente "
+                                  "(núcleos, rendimiento, capacidad, estándar abierto) o justificar compatibilidad.",
+                })
+        # --- plazos irrealizables
+        if _INMEDIATO_RE.search(texto):
+            hallazgos.append({"tipo": "plazo_irrealizable", "severidad": "alta", "campo": ruta,
+                              "fragmento": _INMEDIATO_RE.search(texto).group(0),
+                              "detalle": "Plazo de entrega inmediato: restringe la competencia a quien tenga inventario.",
+                              "sugerencia": "Definir un plazo razonable en días hábiles (p. ej. 30 a 60)."})
+        if _CONTEXTO_PLAZO.search(texto):
+            for m in _PLAZO_RE.finditer(texto):
+                cantidad = _a_float(m.group(1))
+                unidad = m.group(2).lower()
+                horas = cantidad if unidad.startswith("h") else cantidad * 24
+                if horas < 72:
+                    hallazgos.append({"tipo": "plazo_irrealizable", "severidad": "alta", "campo": ruta,
+                                      "fragmento": m.group(0),
+                                      "detalle": f"Plazo de entrega/implementación de {m.group(0)} (< 3 días).",
+                                      "sugerencia": "Ampliar el plazo para permitir importación, configuración y pruebas."})
+        if re.search(r"disponibilidad|sla|uptime", texto, re.I):
+            for m in _DISPONIBILIDAD_RE.finditer(texto):
+                if _a_float(m.group(1)) >= 100:
+                    hallazgos.append({"tipo": "plazo_irrealizable", "severidad": "alta", "campo": ruta,
+                                      "fragmento": m.group(0),
+                                      "detalle": "Disponibilidad del 100 % es técnicamente irrealizable.",
+                                      "sugerencia": "Usar un SLA medible, p. ej. 99.9 % mensual."})
+
+    # --- contradicciones textuales
+    texto_total = "\n".join(t for _, t in textos)
+    for patron_a, patron_b, detalle in _PARES_CONTRADICTORIOS:
+        if patron_a.search(texto_total) and patron_b.search(texto_total):
+            hallazgos.append({"tipo": "contradiccion", "severidad": "media", "campo": "$",
+                              "fragmento": f"{patron_a.search(texto_total).group(0)} / {patron_b.search(texto_total).group(0)}",
+                              "detalle": detalle, "sugerencia": "Unificar el requisito."})
+
+    # --- contradicciones estructuradas: misma característica con valores distintos
+    if isinstance(espec, dict):
+        vistos: dict[str, str] = {}
+        for item in espec.get("caracteristicas") or []:
+            if not isinstance(item, dict):
+                continue
+            clave = normalizar_texto(str(item.get("caracteristica", ""))).strip()
+            valor = str(item.get("especificacion_minima", "")).strip()
+            if clave and clave in vistos and vistos[clave] != valor:
+                hallazgos.append({"tipo": "contradiccion", "severidad": "alta", "campo": "$.caracteristicas",
+                                  "fragmento": f"{item.get('caracteristica')}: '{vistos[clave]}' vs '{valor}'",
+                                  "detalle": "La misma característica aparece con dos valores mínimos distintos.",
+                                  "sugerencia": "Dejar un solo valor mínimo."})
+            vistos.setdefault(clave, valor)
+        # pares *_min / *_max en atributos
+        atributos = espec.get("atributos") or espec.get("atributos_obligatorios") or {}
+        if isinstance(atributos, dict):
+            for k, v in atributos.items():
+                if k.endswith("_min"):
+                    base = k[:-4]
+                    vmax = atributos.get(f"{base}_max")
+                    if isinstance(v, (int, float)) and isinstance(vmax, (int, float)) and v > vmax:
+                        hallazgos.append({"tipo": "contradiccion", "severidad": "alta", "campo": f"$.atributos.{base}",
+                                          "fragmento": f"{k}={v} > {base}_max={vmax}",
+                                          "detalle": "El mínimo exigido es mayor que el máximo permitido.",
+                                          "sugerencia": "Corregir el rango."})
+
+    return {
+        "aprobado": not any(h["severidad"] == "alta" for h in hallazgos),
+        "total_hallazgos": len(hallazgos),
+        "hallazgos": hallazgos,
+        "excepciones_aplicadas": excepciones_aplicadas,
+    }
+
+
+# =========================================================================== producto superior
+@dataclass(frozen=True)
+class _Unidad:
+    dimension: str
+    factor: float  # a unidad base de la dimensión
+
+
+UNIDADES: dict[str, _Unidad] = {
+    # capacidad (base GB)
+    "kb": _Unidad("capacidad", 1 / 1024 ** 2), "mb": _Unidad("capacidad", 1 / 1024),
+    "gb": _Unidad("capacidad", 1), "tb": _Unidad("capacidad", 1024), "pb": _Unidad("capacidad", 1024 ** 2),
+    # tasa de transferencia (base Mbps)
+    "kbps": _Unidad("throughput", 1 / 1000), "mbps": _Unidad("throughput", 1),
+    "gbps": _Unidad("throughput", 1000), "tbps": _Unidad("throughput", 1_000_000),
+    "gbe": _Unidad("throughput", 1000),
+    # frecuencia (base GHz)
+    "mhz": _Unidad("frecuencia", 1 / 1000), "ghz": _Unidad("frecuencia", 1),
+    # conteos
+    "nucleos": _Unidad("nucleos", 1), "nucleo": _Unidad("nucleos", 1), "cores": _Unidad("nucleos", 1),
+    "core": _Unidad("nucleos", 1), "hilos": _Unidad("hilos", 1), "threads": _Unidad("hilos", 1),
+    "vcpu": _Unidad("vcpu", 1), "vcpus": _Unidad("vcpu", 1),
+    "puertos": _Unidad("puertos", 1), "puerto": _Unidad("puertos", 1),
+    "usuarios": _Unidad("usuarios", 1), "licencias": _Unidad("licencias", 1),
+    "ppm": _Unidad("ppm", 1), "kva": _Unidad("potencia", 1), "va": _Unidad("potencia", 1 / 1000),
+    "pulgadas": _Unidad("pulgadas", 1), '"': _Unidad("pulgadas", 1),
+    "kg": _Unidad("peso", 1), "g": _Unidad("peso", 1 / 1000),
+    # porcentaje (SLA)
+    "%": _Unidad("porcentaje", 1),
+    # tiempo (base horas)
+    "ms": _Unidad("tiempo", 1 / 3_600_000), "segundos": _Unidad("tiempo", 1 / 3600),
+    "minutos": _Unidad("tiempo", 1 / 60), "min": _Unidad("tiempo", 1 / 60),
+    "horas": _Unidad("tiempo", 1), "hora": _Unidad("tiempo", 1), "h": _Unidad("tiempo", 1),
+    "dias": _Unidad("tiempo", 24), "dia": _Unidad("tiempo", 24),
+    "meses": _Unidad("tiempo", 730), "mes": _Unidad("tiempo", 730),
+    "anos": _Unidad("tiempo", 8760), "ano": _Unidad("tiempo", 8760),
+}
+_UNIDADES_ORDEN = sorted(UNIDADES, key=len, reverse=True)
+_NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)"
+_CANTIDAD_RE = re.compile(
+    rf"(?:(\d+)\s*[x×]\s*)?{_NUM}\s*(" + "|".join(re.escape(u) for u in _UNIDADES_ORDEN) + r")(?![a-z])",
+    re.IGNORECASE,
+)
+_MENOR_ES_MEJOR = re.compile(
+    r"tiempo\s+de\s+(respuesta|atenci|reparaci|soluci|entrega|restaur)|latencia|rpo|rto|peso|m[aá]ximo|"
+    r"\bmax\b|consumo|ruido|demora", re.IGNORECASE)
+_MAYOR_ES_MEJOR_TIEMPO = re.compile(r"garant|vigencia|soporte|retenci|autonom|bater|licenciamiento|suscripci", re.I)
+
+
+def _parsear_numero(texto: str) -> float:
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", texto):
+        return float(texto.replace(",", ""))
+    return float(texto.replace(",", "."))
+
+
+def _extraer_cantidad(texto: str) -> dict | None:
+    texto_norm = normalizar_texto(texto)
+    m = _CANTIDAD_RE.search(texto_norm)
+    if m:
+        multiplicador = int(m.group(1)) if m.group(1) else 1
+        valor = _parsear_numero(m.group(2)) * multiplicador
+        unidad = UNIDADES[m.group(3).lower()]
+        return {"valor_original": m.group(0).strip(), "valor_base": valor * unidad.factor,
+                "dimension": unidad.dimension}
+    solo = re.search(_NUM, texto_norm)
+    if solo:
+        return {"valor_original": solo.group(0), "valor_base": _parsear_numero(solo.group(0)), "dimension": "adimensional"}
+    return None
+
+
+def verificar_regla_producto_superior(requisito_minimo: str, ofertado_proveedor: str) -> dict:
+    """Compara numéricamente un requisito mínimo con lo ofertado (RAM, almacenamiento, núcleos,
+    throughput, SLA, tiempos) y califica CUMPLE / SUPERA_VALIDO / NO_CUMPLE.
+
+    Si no puede interpretar ambos valores en la misma dimensión, activa la salida de escape
+    (``REVISION_HUMANA``) en lugar de adivinar.
+    """
+    minimo = _extraer_cantidad(requisito_minimo or "")
+    ofertado = _extraer_cantidad(ofertado_proveedor or "")
+    base = {"requisito_minimo": requisito_minimo, "ofertado_proveedor": ofertado_proveedor,
+            "minimo_interpretado": minimo, "ofertado_interpretado": ofertado}
+
+    if not minimo or not ofertado:
+        return {**base, "calificacion_item": "REVISION_HUMANA", "salida_de_escape": True,
+                "justificacion": "No se pudo extraer un valor numérico de ambos textos."}
+    if minimo["dimension"] != ofertado["dimension"]:
+        return {**base, "calificacion_item": "REVISION_HUMANA", "salida_de_escape": True,
+                "justificacion": f"Dimensiones incompatibles: {minimo['dimension']} vs {ofertado['dimension']}."}
+
+    dimension = minimo["dimension"]
+    menor_es_mejor = bool(_MENOR_ES_MEJOR.search(requisito_minimo)) or dimension == "peso"
+    if dimension == "tiempo" and _MAYOR_ES_MEJOR_TIEMPO.search(requisito_minimo):
+        menor_es_mejor = False
+    a, b = minimo["valor_base"], ofertado["valor_base"]
+    tolerancia = max(abs(a), abs(b)) * 1e-9
+    if abs(a - b) <= tolerancia:
+        calificacion, relacion = "CUMPLE", "igual al"
+    elif (b < a) if menor_es_mejor else (b > a):
+        calificacion, relacion = "SUPERA_VALIDO", "mejor que el"
+    else:
+        calificacion, relacion = "NO_CUMPLE", "inferior al"
+    sentido = "menor es mejor" if menor_es_mejor else "mayor es mejor"
+    return {
+        **base,
+        "dimension": dimension,
+        "criterio": sentido,
+        "calificacion_item": calificacion,
+        "salida_de_escape": False,
+        "justificacion": (f"Ofertado '{ofertado['valor_original']}' es {relacion} mínimo "
+                          f"'{minimo['valor_original']}' ({dimension}, {sentido})."),
+    }

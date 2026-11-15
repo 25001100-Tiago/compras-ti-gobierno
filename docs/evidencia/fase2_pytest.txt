@@ -1,0 +1,79 @@
+Operations to perform:
+  Apply all migrations: admin, auth, contenttypes, core, sessions
+Running migrations:
+  No migrations to apply.
+Insumos: 0 creados, 26 actualizados (total 26). Precedentes RAG: 0 creados, 8 actualizados (total 8).
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+django: version: 5.2.19, settings: config.settings (from ini)
+rootdir: /app
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.16.0, langsmith-0.14.17, django-4.14.0
+collecting ... collected 63 items
+
+tests/test_fase1_infra_y_modelos.py::test_seed_pobla_insumos_diferenciados_y_precedentes_sin_duplicar PASSED [  1%]
+tests/test_fase1_infra_y_modelos.py::test_bitacora_encadena_hashes_y_verifica_integridad PASSED [  3%]
+tests/test_fase1_infra_y_modelos.py::test_alterar_dictamen_sellado_en_bd_rompe_integridad PASSED [  4%]
+tests/test_fase1_infra_y_modelos.py::test_bitacora_es_append_only PASSED [  6%]
+tests/test_fase1_infra_y_modelos.py::test_supera_valido_produce_si_cumple PASSED [  7%]
+tests/test_fase1_infra_y_modelos.py::test_un_no_cumple_produce_no_cumple_y_escape_deja_pendiente PASSED [  9%]
+tests/test_fase1_infra_y_modelos.py::test_calificacion_invalida_es_rechazada PASSED [ 11%]
+tests/test_fase1_infra_y_modelos.py::test_health_endpoint_reporta_conteos PASSED [ 12%]
+tests/test_fase1_infra_y_modelos.py::test_worker_procesa_evento_expediente_recibido PASSED [ 14%]
+tests/test_fase1_infra_y_modelos.py::test_extensiones_postgres_instaladas PASSED [ 15%]
+tests/test_fase2_documentos_y_mcp.py::test_dictamen_desde_oferta_sellada PASSED [ 17%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[estaci\xf3n de trabajo para programadores con 64 GB de RAM para compilar y virtualizar-soporte_hardware-70001] PASSED [ 19%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[laptop liviana para el director con bater\xeda de larga duraci\xf3n-soporte_hardware-70002] PASSED [ 20%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[computadora de escritorio para personal administrativo de oficina-soporte_hardware-70003] PASSED [ 22%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[laptop resistente a ca\xeddas para t\xe9cnicos de soporte en sedes departamentales-soporte_hardware-70004] PASSED [ 23%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[servidor rack para virtualizaci\xf3n del centro de datos-infraestructura_nube-71001] PASSED [ 25%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[switch core capa 3 con PoE-infraestructura_nube-71003] PASSED [ 26%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[firewall perimetral de nueva generaci\xf3n con IPS y VPN-ciberseguridad-72001] PASSED [ 28%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[licencias de antivirus con EDR para estaciones y servidores-ciberseguridad-72002] PASSED [ 30%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_asigna_codigo_exacto[desarrollo de un sistema web a la medida-desarrollo_software-73003] PASSED [ 31%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_perfiles_de_computo_no_comparten_codigo PASSED [ 33%]
+tests/test_fase2_documentos_y_mcp.py::test_buscar_codigo_insumo_escapa_ante_entradas_invalidas_o_sin_coincidencia PASSED [ 34%]
+tests/test_fase2_documentos_y_mcp.py::test_consultar_plantillas_rag_recupera_precedente_mas_similar[ciberseguridad-firewall perimetral con prevenci\xf3n de intrusiones y VPN-ET-2025-021] PASSED [ 36%]
+tests/test_fase2_documentos_y_mcp.py::test_consultar_plantillas_rag_recupera_precedente_mas_similar[soporte_hardware-estaciones de trabajo para programadores-ET-2025-014] PASSED [ 38%]
+tests/test_fase2_documentos_y_mcp.py::test_consultar_plantillas_rag_recupera_precedente_mas_similar[infraestructura_nube-switch de n\xfacleo con uplinks de 40 GbE-ET-2025-030] PASSED [ 39%]
+tests/test_fase2_documentos_y_mcp.py::test_consultar_plantillas_rag_recupera_precedente_mas_similar[desarrollo_software-desarrollo de sistema web con metodolog\xeda \xe1gil-ET-2025-042] PASSED [ 41%]
+tests/test_fase2_documentos_y_mcp.py::test_consultar_plantillas_rag_puede_recuperar_dictamenes_y_valida_area PASSED [ 42%]
+tests/test_fase2_documentos_y_mcp.py::test_servidor_mcp_expone_4_herramientas_y_responde_por_protocolo PASSED [ 44%]
+tests/test_fase2_documentos_y_mcp.py::test_extractor_pdf_conserva_tabla_markdown_y_pagina PASSED [ 46%]
+tests/test_fase2_documentos_y_mcp.py::test_extractor_docx_conserva_tabla_y_pagina PASSED [ 47%]
+tests/test_fase2_documentos_y_mcp.py::test_extractor_auto_usa_fallback_si_no_hay_docling PASSED [ 49%]
+tests/test_fase2_documentos_y_mcp.py::test_extractor_rechaza_formatos_no_soportados PASSED [ 50%]
+tests/test_fase2_documentos_y_mcp.py::test_exporta_especificacion_docx PASSED [ 52%]
+tests/test_fase2_documentos_y_mcp.py::test_especificacion_aprobada_no_lleva_borrador PASSED [ 53%]
+tests/test_fase2_documentos_y_mcp.py::test_especificacion_con_marca_no_se_exporta PASSED [ 55%]
+tests/test_fase2_documentos_y_mcp.py::test_exporta_dictamen_docx_y_es_legible_por_el_extractor PASSED [ 57%]
+tests/test_fase2_documentos_y_mcp.py::test_dictamen_incoherente_con_matriz_es_rechazado PASSED [ 58%]
+tests/test_fase2_documentos_y_mcp.py::test_auditar_detecta_marcas_plazos_y_contradicciones PASSED [ 60%]
+tests/test_fase2_documentos_y_mcp.py::test_auditar_aprueba_especificacion_neutral PASSED [ 61%]
+tests/test_fase2_documentos_y_mcp.py::test_auditar_respeta_excepcion_de_compatibilidad_justificada PASSED [ 63%]
+tests/test_fase2_documentos_y_mcp.py::test_auditar_no_confunde_palabras_comunes_con_marcas PASSED [ 65%]
+tests/test_fase2_documentos_y_mcp.py::test_auditar_json_invalido PASSED  [ 66%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Memoria RAM de 16 GB-32 GB DDR5-SUPERA_VALIDO] PASSED [ 68%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Memoria RAM de 16 GB-16GB-CUMPLE] PASSED [ 69%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Memoria RAM de 16 GB-8 GB-NO_CUMPLE] PASSED [ 71%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Almacenamiento SSD de 512 GB-SSD NVMe de 1 TB-SUPERA_VALIDO] PASSED [ 73%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Almacenamiento de 2 TB-1,92 TB-NO_CUMPLE] PASSED [ 74%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Memoria de 64 GB-2 x 32 GB-CUMPLE] PASSED [ 76%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Procesador de 12 n\xfacleos-16 n\xfacleos / 24 hilos-SUPERA_VALIDO] PASSED [ 77%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Throughput de amenazas de 5 Gbps-8 Gbps-SUPERA_VALIDO] PASSED [ 79%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Throughput de 1 Gbps-1,000 Mbps-CUMPLE] PASSED [ 80%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Throughput de 2 Gbps-900 Mbps-NO_CUMPLE] PASSED [ 82%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[SLA de disponibilidad de 99.9 %-99.95 %-SUPERA_VALIDO] PASSED [ 84%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[SLA de disponibilidad de 99.9 %-99.5 %-NO_CUMPLE] PASSED [ 85%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Tiempo de respuesta m\xe1ximo de 8 horas-4 horas-SUPERA_VALIDO] PASSED [ 87%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Tiempo de respuesta de 4 horas-1 d\xeda-NO_CUMPLE] PASSED [ 88%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Garant\xeda de 36 meses-5 a\xf1os-SUPERA_VALIDO] PASSED [ 90%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Garant\xeda de 3 a\xf1os-24 meses-NO_CUMPLE] PASSED [ 92%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Peso m\xe1ximo de 1.4 kg-1.2 kg-SUPERA_VALIDO] PASSED [ 93%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[Peso m\xe1ximo de 1.4 kg-1.6 kg-NO_CUMPLE] PASSED [ 95%]
+tests/test_fase2_documentos_y_mcp.py::test_verificar_regla_producto_superior[48 puertos-48 puertos-CUMPLE] PASSED [ 96%]
+tests/test_fase2_documentos_y_mcp.py::test_producto_superior_activa_salida_de_escape_si_no_puede_comparar[Memoria RAM de 16 GB-Seg\xfan cat\xe1logo adjunto] PASSED [ 98%]
+tests/test_fase2_documentos_y_mcp.py::test_producto_superior_activa_salida_de_escape_si_no_puede_comparar[Memoria RAM de 16 GB-3.5 GHz] PASSED [100%]
+
+============================== 63 passed in 5.21s ==============================

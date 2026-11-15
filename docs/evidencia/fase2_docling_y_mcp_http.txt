@@ -1,0 +1,11 @@
+# 2026-11-15T09:35:40-06:00 — extractor con docling (imagen --build-arg INSTALL_DOCLING=true)
+MOTOR docling PAGINAS 2 ADV []
+1 encabezado '## OFERTA TECNICA'
+2 tabla '| Caracteristica   | Ofertado    |\n|------------------|-------------|\n| Memoria RAM      | 128 GB DDR5 |\n| Procesador       | 16 nucleos  |'
+
+# Servidor MCP en vivo (streamable-http, http://mcp-server:8765/mcp)
+tools: ['buscar_codigo_insumo', 'auditar_sesgo_y_marcas', 'consultar_plantillas_rag', 'verificar_regla_producto_superior']
+buscar -> 70001 ['70001', '70005', '70004', '70008', '70003']
+auditar -> False [('marca', 'Intel'), ('marca', 'Core i7'), ('plazo_irrealizable', 'entrega inmediata')]
+rag -> ['ET-2025-021 Firewall perimetral de nueva generación']
+superior -> SUPERA_VALIDO | Ofertado '99.99 %' es mejor que el mínimo '99.9 %' (porcentaje, mayor es mejor).

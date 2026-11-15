@@ -1,10 +1,19 @@
-"""Servidor MCP de herramientas deterministas (esqueleto de Fase 1; herramientas en Fase 2)."""
+"""Servidor MCP (Model Context Protocol) de herramientas deterministas para los agentes.
+
+Ejecutar:
+    python -m mcp_server.server                              # stdio (clientes locales)
+    python -m mcp_server.server --transport streamable-http  # HTTP en MCP_HOST:MCP_PORT/mcp
+
+Las herramientas consultan PostgreSQL (pgvector + pg_trgm) a través del ORM de Django. Como el ORM
+es síncrono y FastMCP corre en un event loop, cada llamada se ejecuta en un hilo de trabajo.
+"""
 from __future__ import annotations
 
 import argparse
 import os
 import sys
 from pathlib import Path
+from typing import Any, Callable
 
 RAIZ = Path(__file__).resolve().parent.parent
 for ruta in (str(RAIZ / "backend"), str(RAIZ)):
@@ -16,25 +25,96 @@ import django  # noqa: E402
 
 django.setup()
 
+import anyio  # noqa: E402
+from django.db import close_old_connections, connections  # noqa: E402
 from mcp.server.fastmcp import FastMCP  # noqa: E402
+
+from mcp_server import herramientas  # noqa: E402
 
 mcp = FastMCP(
     "compras-ti-herramientas",
+    instructions=(
+        "Herramientas deterministas para redactar especificaciones técnicas sin marcas y evaluar ofertas "
+        "de TI del Gobierno de Guatemala. Úselas en lugar de suponer: si una herramienta indica "
+        "'requiere_revision_humana' o 'salida_de_escape', active la Salida de Escape."
+    ),
     host=os.environ.get("MCP_HOST", "127.0.0.1"),
     port=int(os.environ.get("MCP_PORT", "8765")),
 )
 
 
-@mcp.tool()
-def estado_sistema() -> dict:
-    """Devuelve el conteo de insumos y precedentes disponibles para las herramientas."""
-    from core.models import CatalogoInsumo, DocumentoPrecedenteRAG
+async def _en_hilo(funcion: Callable[..., dict], *args: Any) -> dict[str, Any]:
+    def ejecutar() -> dict[str, Any]:
+        close_old_connections()
+        try:
+            return funcion(*args)
+        finally:
+            # Las conexiones de Django son por hilo: se cierran para no dejar sesiones huérfanas
+            # en los hilos del pool de anyio.
+            connections.close_all()
 
-    return {"insumos": CatalogoInsumo.objects.count(), "precedentes": DocumentoPrecedenteRAG.objects.count()}
+    return await anyio.to_thread.run_sync(ejecutar)
+
+
+@mcp.tool()
+async def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str) -> dict[str, Any]:
+    """Busca el código del Catálogo de Insumos (Guatecompras) que corresponde a un bien o servicio de TI.
+
+    Realiza búsqueda híbrida (similitud semántica pgvector + similitud léxica pg_trgm) dentro del área
+    técnica y devuelve candidatos únicos (sin códigos genéricos duplicados) con su puntaje.
+
+    Args:
+        descripcion_bien: descripción en lenguaje natural del bien/servicio (perfil de uso incluido,
+            p. ej. "laptop liviana para directores" vs "estación de trabajo para programadores").
+        area_tecnica: una de ciberseguridad, infraestructura_nube, desarrollo_software, soporte_hardware.
+
+    Returns:
+        candidatos ordenados, codigo_recomendado (None si hay ambigüedad o baja confianza) y
+        requiere_revision_humana + motivo.
+    """
+    return await _en_hilo(herramientas.buscar_codigo_insumo, descripcion_bien, area_tecnica)
+
+
+@mcp.tool()
+async def auditar_sesgo_y_marcas(especificacion_json: str) -> dict[str, Any]:
+    """Audita una especificación técnica (JSON) contra sesgos que limitan la libre competencia.
+
+    Detecta: menciones a marcas o líneas de producto registradas (Intel, AMD, Cisco, Fortinet, Dell, HP,
+    Microsoft, etc.) salvo excepciones de compatibilidad justificadas en
+    ``excepciones_compatibilidad: [{"marca": ..., "justificacion": ...}]``; plazos irrealizables
+    (entrega inmediata, < 3 días, disponibilidad 100 %); y contradicciones técnicas.
+
+    Returns:
+        aprobado (False si hay hallazgos de severidad alta), hallazgos con campo/fragmento/sugerencia y
+        excepciones_aplicadas.
+    """
+    return await _en_hilo(herramientas.auditar_sesgo_y_marcas, especificacion_json)
+
+
+@mcp.tool()
+async def consultar_plantillas_rag(area_tecnica: str, requerimiento: str) -> dict[str, Any]:
+    """Recupera las especificaciones técnicas históricas aprobadas más similares al requerimiento.
+
+    Usa búsqueda híbrida sobre DocumentoPrecedenteRAG del área técnica (con respaldo en todo el acervo
+    si el área no tiene precedentes). Use el contenido devuelto como base y cite el título del precedente.
+    """
+    return await _en_hilo(herramientas.consultar_plantillas_rag, area_tecnica, requerimiento)
+
+
+@mcp.tool()
+async def verificar_regla_producto_superior(requisito_minimo: str, ofertado_proveedor: str) -> dict[str, Any]:
+    """Compara numéricamente un requisito mínimo con lo ofertado por el proveedor.
+
+    Soporta RAM/almacenamiento (MB/GB/TB), núcleos/hilos/vCPU, throughput (Mbps/Gbps/GbE), frecuencia,
+    SLA (%), tiempos (horas/días/meses/años, detectando si menor es mejor, p. ej. tiempo de respuesta),
+    peso, puertos, etc. Califica CUMPLE, SUPERA_VALIDO (producto superior, cuenta como cumplimiento) o
+    NO_CUMPLE; si no puede interpretar los valores devuelve REVISION_HUMANA con salida_de_escape=True.
+    """
+    return await _en_hilo(herramientas.verificar_regla_producto_superior, requisito_minimo, ofertado_proveedor)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Servidor MCP de herramientas deterministas")
     parser.add_argument("--transport", default="stdio", choices=["stdio", "sse", "streamable-http"])
     args = parser.parse_args()
     mcp.run(transport=args.transport)
