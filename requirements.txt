@@ -9,6 +9,7 @@ pydantic>=2.0,<3.0
 langchain>=0.3
 langgraph>=0.2
 langchain-openai>=0.2
+langchain-openrouter>=0.2,<0.3
 mlflow-skinny>=2.16
 
 # --- Servidor MCP (herramientas deterministas) ---

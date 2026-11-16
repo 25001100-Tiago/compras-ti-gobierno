@@ -1,0 +1,240 @@
+"""Grafo LangGraph de redacción de la Especificación Técnica.
+
+    START → agente_orquestador ─┬─► agente_experto_<area> (4 expertos de dominio, con RAG)
+                                │          │
+                                │          ▼
+                                │   agente_gestor_insumos (buscar_codigo_insumo)
+                                │          │
+                                │          ▼
+                                │   agente_auditor_compras (auditar_sesgo_y_marcas + 2.º LLM)
+                                │      │ hallazgos y ciclo < 2 ─► vuelve al experto (re-redacción)
+                                │      ▼ aprobado
+                                │   agente_revisor_final (Proxy DTI) ─► pausa_revision_humana ─► END
+                                └─► salida_de_escape ─► END   (desde cualquier nodo con escape)
+
+Cada nodo: evento Kafka ``eventos-compras-ti`` + registro SHA-256 en ``BitacoraGobernanza`` + traza MLflow.
+"""
+from __future__ import annotations
+
+import json
+from typing import Optional
+
+from django.db import transaction
+
+from core.models import CatalogoInsumo, ExpedienteCompra
+
+from . import prompts
+from .comun import (
+    EjecucionGrafo, EstadoBase, crear_nodo_escape, crear_nodo_pausa_director, crear_nodo_revisor_final,
+    ejecutar, ruta_escape_o,
+)
+from .esquemas import (
+    AREAS_TECNICAS, AsignacionInsumo, BorradorEspecificacion, ClasificacionOficio, ResultadoAuditoria,
+    RevisionAuditorLLM, SeleccionInsumo,
+)
+from .infraestructura import ContextoNodo, Dependencias, instrumentar
+
+GRAFO = "grafo_especificacion"
+MAX_CICLOS_REREDACCION = 2
+
+
+class EstadoEspecificacion(EstadoBase, total=False):
+    codigo_expediente: str
+    unidad_requirente: str
+    oficio: str
+    clasificacion: dict
+    area_tecnica: str
+    borrador: dict
+    asignacion_insumo: dict
+    auditoria: dict
+    ciclo_reredaccion: int
+    observaciones_auditoria: list[str]
+
+
+def _escape(salida: dict, motivo: Optional[str], extra: dict | None = None) -> tuple[dict, dict]:
+    return salida, {**(extra or {}), "salida_de_escape": True, "motivo_escape": motivo}
+
+
+def construir_grafo_especificacion(deps: Dependencias, checkpointer=None):
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.graph import END, START, StateGraph
+
+    # ------------------------------------------------------------------ 1. Orquestador
+    @instrumentar(deps, agente_rol="agente_orquestador", fase="clasificacion", grafo=GRAFO,
+                  entrada=lambda e: {"codigo_expediente": e["codigo_expediente"], "oficio": e["oficio"][:500]})
+    def agente_orquestador(estado: dict, ctx: ContextoNodo):
+        clasif = ctx.llm("principal", "agente_orquestador", ClasificacionOficio, prompts.ORQUESTADOR,
+                         {"unidad_requirente": estado["unidad_requirente"], "oficio": estado["oficio"]})
+        salida = clasif.model_dump()
+        if clasif.salida_de_escape:
+            return _escape(salida, clasif.motivo_escape, {"clasificacion": salida})
+        ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(
+            area_tecnica=clasif.area_tecnica, estado=ExpedienteCompra.Estado.EN_PROCESO_AGENTES,
+        )
+        return salida, {"clasificacion": salida, "area_tecnica": clasif.area_tecnica}
+
+    # ------------------------------------------------------------------ 2-5. Expertos de dominio
+    def crear_experto(area: str):
+        rol = f"agente_experto_{area}"
+
+        @instrumentar(deps, agente_rol=rol, fase="redaccion_especificacion", grafo=GRAFO,
+                      entrada=lambda e: {"ciclo": e.get("ciclo_reredaccion", 0),
+                                         "observaciones_auditoria": e.get("observaciones_auditoria", [])})
+        def experto(estado: dict, ctx: ContextoNodo):
+            requerimiento = estado.get("clasificacion", {}).get("bien_o_servicio") or estado["oficio"]
+            rag = ctx.herramienta("consultar_plantillas_rag", area_tecnica=area, requerimiento=requerimiento)
+            precedentes = [{"titulo": p["titulo"], "contenido": p["contenido_markdown"][:3000]}
+                           for p in rag.get("precedentes", [])]
+            borrador = ctx.llm("principal", rol, BorradorEspecificacion, prompts.experto(area), {
+                "oficio": estado["oficio"],
+                "unidad_requirente": estado["unidad_requirente"],
+                "clasificacion": estado.get("clasificacion"),
+                "precedentes_aprobados": precedentes,
+                "ciclo_reredaccion": estado.get("ciclo_reredaccion", 0),
+                "borrador_anterior": estado.get("borrador"),
+                "observaciones_auditoria": estado.get("observaciones_auditoria", []),
+            })
+            salida = borrador.model_dump()
+            if borrador.salida_de_escape:
+                return _escape(salida, borrador.motivo_escape, {"borrador": salida})
+            ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(borrador_especificacion_json=salida)
+            return salida, {"borrador": salida}
+
+        experto.__name__ = rol
+        return experto
+
+    # ------------------------------------------------------------------ 6. Gestor de insumos
+    @instrumentar(deps, agente_rol="agente_gestor_insumos", fase="asignacion_insumo", grafo=GRAFO,
+                  entrada=lambda e: {"descripcion_bien": e.get("borrador", {}).get("descripcion_bien"),
+                                     "area_tecnica": e.get("area_tecnica")})
+    def agente_gestor_insumos(estado: dict, ctx: ContextoNodo):
+        borrador = estado["borrador"]
+        descripcion = borrador.get("descripcion_bien") or borrador.get("titulo", "")
+        resultado = ctx.herramienta("buscar_codigo_insumo", descripcion_bien=descripcion,
+                                    area_tecnica=estado["area_tecnica"])
+        candidatos = resultado.get("candidatos", [])
+        codigos = [c["codigo_insumo"] for c in candidatos]
+        codigo, metodo, justificacion = resultado.get("codigo_recomendado"), "herramienta", resultado.get("motivo") or ""
+
+        from mcp_server.herramientas import UMBRAL_CONFIANZA
+
+        ambiguo_entre_validos = bool(candidatos) and candidatos[0]["puntaje"]["total"] >= UMBRAL_CONFIANZA
+        if not codigo and ambiguo_entre_validos:
+            # Ambigüedad entre candidatos válidos: el LLM solo puede elegir entre ellos (nunca inventar).
+            seleccion = ctx.llm("principal", "agente_gestor_insumos", SeleccionInsumo, prompts.GESTOR_INSUMOS, {
+                "especificacion": borrador,
+                "candidatos": [{k: c[k] for k in ("codigo_insumo", "nombre", "atributos_obligatorios")}
+                               for c in candidatos[:3]],
+            })
+            if not seleccion.salida_de_escape and seleccion.codigo_insumo in codigos[:3]:
+                codigo, metodo, justificacion = seleccion.codigo_insumo, "desambiguacion_llm", seleccion.justificacion
+            else:
+                justificacion = seleccion.motivo_escape or f"Código elegido fuera de los candidatos: {seleccion.codigo_insumo}"
+
+        insumo = CatalogoInsumo.objects.filter(codigo_insumo=codigo, area_tecnica=estado["area_tecnica"]).first() if codigo else None
+        if insumo is None:
+            asignacion = AsignacionInsumo(salida_de_escape=True, candidatos_considerados=codigos,
+                                          motivo_escape=f"No se pudo asignar un código de insumo con certeza. {justificacion}".strip())
+            return _escape(asignacion.model_dump(), asignacion.motivo_escape, {"asignacion_insumo": asignacion.model_dump()})
+        asignacion = AsignacionInsumo(
+            salida_de_escape=False, codigo_insumo=insumo.codigo_insumo, nombre_insumo=insumo.nombre,
+            renglon_presupuestario=insumo.renglon_presupuestario, metodo=metodo,
+            candidatos_considerados=codigos, justificacion=justificacion,
+        )
+        ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(insumo_asignado=insumo)
+        return asignacion.model_dump(), {"asignacion_insumo": asignacion.model_dump()}
+
+    # ------------------------------------------------------------------ 7. Auditor anti-sesgo
+    @instrumentar(deps, agente_rol="agente_auditor_compras", fase="auditoria_antisesgo", grafo=GRAFO,
+                  entrada=lambda e: {"ciclo": e.get("ciclo_reredaccion", 0), "titulo": e.get("borrador", {}).get("titulo")})
+    def agente_auditor_compras(estado: dict, ctx: ContextoNodo):
+        borrador = estado["borrador"]
+        ciclo = estado.get("ciclo_reredaccion", 0)
+        herramienta = ctx.herramienta("auditar_sesgo_y_marcas", especificacion_json=json.dumps(borrador, ensure_ascii=False))
+        revision = ctx.llm("auditor", "agente_auditor_compras", RevisionAuditorLLM, prompts.AUDITOR_COMPRAS, {
+            "especificacion": borrador, "hallazgos_herramienta": herramienta.get("hallazgos", []),
+        })
+        aprobado = bool(herramienta.get("aprobado")) and revision.aprobado and not revision.salida_de_escape
+        observaciones = [f"{h['detalle']} Sugerencia: {h['sugerencia']}" for h in herramienta.get("hallazgos", [])
+                         if h.get("severidad") == "alta"] + list(revision.hallazgos)
+        if aprobado:
+            observaciones = []
+        resultado = ResultadoAuditoria(
+            salida_de_escape=False, aprobado=aprobado, ciclo=ciclo,
+            hallazgos_herramienta=herramienta.get("hallazgos", []), hallazgos_modelo_auditor=revision.hallazgos,
+            observaciones_para_reredaccion=observaciones, modelo_auditor=deps.llm_auditor.modelo,
+        )
+        ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(
+            auditoria_antisesgo_aprobada=aprobado, observaciones_antisesgo=observaciones,
+        )
+        actualizacion: dict = {"auditoria": resultado.model_dump(), "observaciones_auditoria": observaciones}
+        if not aprobado:
+            if revision.salida_de_escape:
+                motivo = f"El modelo auditor activó la salida de escape: {revision.motivo_escape}"
+            elif ciclo >= MAX_CICLOS_REREDACCION:
+                motivo = (f"Persisten hallazgos de sesgo/contradicción tras {MAX_CICLOS_REREDACCION} ciclos de "
+                          f"re-redacción: {'; '.join(observaciones)[:800]}")
+            else:
+                actualizacion["ciclo_reredaccion"] = ciclo + 1
+                return resultado.model_dump(), actualizacion
+            resultado.salida_de_escape, resultado.motivo_escape = True, motivo
+            return _escape(resultado.model_dump(), motivo, actualizacion)
+        return resultado.model_dump(), actualizacion
+
+    def ruta_auditoria(estado: dict) -> str:
+        if estado.get("salida_de_escape"):
+            return "salida_de_escape"
+        if estado.get("auditoria", {}).get("aprobado"):
+            return "agente_revisor_final"
+        return f"agente_experto_{estado['area_tecnica']}"
+
+    def documento(estado: dict):
+        borrador = estado["borrador"]
+        return estado["area_tecnica"], borrador.get("titulo", ""), {
+            **borrador, "codigo_insumo": estado.get("asignacion_insumo", {}).get("codigo_insumo"),
+            "auditoria_antisesgo_aprobada": estado.get("auditoria", {}).get("aprobado"),
+        }
+
+    g = StateGraph(EstadoEspecificacion)
+    g.add_node("agente_orquestador", agente_orquestador)
+    for area in AREAS_TECNICAS:
+        g.add_node(f"agente_experto_{area}", crear_experto(area))
+        g.add_conditional_edges(f"agente_experto_{area}", ruta_escape_o("agente_gestor_insumos"),
+                                ["agente_gestor_insumos", "salida_de_escape"])
+    g.add_node("agente_gestor_insumos", agente_gestor_insumos)
+    g.add_node("agente_auditor_compras", agente_auditor_compras)
+    g.add_node("agente_revisor_final", crear_nodo_revisor_final(deps, grafo=GRAFO, ambito="expediente", documento=documento))
+    g.add_node("pausa_revision_humana", crear_nodo_pausa_director(deps, grafo=GRAFO, ambito="expediente"))
+    g.add_node("salida_de_escape", crear_nodo_escape(deps, grafo=GRAFO, ambito="expediente"))
+
+    g.add_edge(START, "agente_orquestador")
+    g.add_conditional_edges(
+        "agente_orquestador",
+        lambda e: "salida_de_escape" if e.get("salida_de_escape") else f"agente_experto_{e['area_tecnica']}",
+        [f"agente_experto_{a}" for a in AREAS_TECNICAS] + ["salida_de_escape"],
+    )
+    g.add_conditional_edges("agente_gestor_insumos", ruta_escape_o("agente_auditor_compras"),
+                            ["agente_auditor_compras", "salida_de_escape"])
+    g.add_conditional_edges("agente_auditor_compras", ruta_auditoria,
+                            [f"agente_experto_{a}" for a in AREAS_TECNICAS] + ["agente_revisor_final", "salida_de_escape"])
+    g.add_conditional_edges("agente_revisor_final", ruta_escape_o("pausa_revision_humana"),
+                            ["pausa_revision_humana", "salida_de_escape"])
+    g.add_edge("pausa_revision_humana", END)
+    g.add_edge("salida_de_escape", END)
+    return g.compile(checkpointer=checkpointer if checkpointer is not None else InMemorySaver())
+
+
+def ejecutar_grafo_especificacion(expediente: ExpedienteCompra, deps: Dependencias | None = None,
+                                  checkpointer=None) -> EjecucionGrafo:
+    """Ejecuta el grafo hasta la pausa de revisión humana (o la salida de escape)."""
+    deps = deps or Dependencias.produccion()
+    with transaction.atomic():
+        ExpedienteCompra.objects.filter(pk=expediente.pk).update(estado=ExpedienteCompra.Estado.EN_PROCESO_AGENTES)
+    grafo = construir_grafo_especificacion(deps, checkpointer)
+    estado_inicial = {
+        "expediente_id": expediente.pk, "codigo_expediente": expediente.codigo_expediente,
+        "unidad_requirente": expediente.unidad_requirente, "oficio": expediente.oficio_solicitud_texto,
+        "ciclo_reredaccion": 0, "salida_de_escape": False, "hashes_bitacora": [], "tokens_totales": 0,
+    }
+    return ejecutar(grafo, estado_inicial, nombre=GRAFO, thread_id=f"especificacion-{expediente.pk}",
+                    etiquetas={"codigo_expediente": expediente.codigo_expediente})

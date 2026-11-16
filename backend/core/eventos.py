@@ -48,11 +48,47 @@ def _manejar_expediente_recibido(evento: dict[str, Any]) -> dict[str, Any]:
             salida_estructurada={"estado": expediente.estado},
             modelo_llm="determinista",
         )
-    return {"ignorado": False, "hash": registro.hash_actual}
+    resultado: dict[str, Any] = {"ignorado": False, "hash": registro.hash_actual}
+    if settings.AGENTES_AUTO_EJECUTAR:
+        resultado["grafo"] = _manejar_generar_especificacion({"expediente_id": expediente.pk})
+    return resultado
 
+
+def _resumen_ejecucion(ejecucion) -> dict[str, Any]:
+    estado = ejecucion.estado
+    return {"estado_flujo": estado.get("estado_flujo"), "salida_de_escape": estado.get("salida_de_escape", False),
+            "motivo_escape": estado.get("motivo_escape"), "pasos": len(estado.get("hashes_bitacora", []))}
+
+
+def _manejar_generar_especificacion(evento: dict[str, Any]) -> dict[str, Any]:
+    from agentes.grafo_especificacion import ejecutar_grafo_especificacion
+    from agentes.infraestructura import openrouter_configurado
+
+    if not openrouter_configurado():
+        return {"ignorado": True, "motivo": "OPENROUTER_API_KEY no configurada"}
+    expediente = ExpedienteCompra.objects.get(pk=evento["expediente_id"])
+    return _resumen_ejecucion(ejecutar_grafo_especificacion(expediente))
+
+
+def _manejar_evaluar_oferta(evento: dict[str, Any]) -> dict[str, Any]:
+    from agentes.grafo_dictamen import ejecutar_grafo_dictamen
+    from agentes.infraestructura import openrouter_configurado
+
+    from .models import EvaluacionOferta
+
+    if not openrouter_configurado():
+        return {"ignorado": True, "motivo": "OPENROUTER_API_KEY no configurada"}
+    oferta = EvaluacionOferta.objects.select_related("expediente").get(pk=evento["oferta_id"])
+    return _resumen_ejecucion(ejecutar_grafo_dictamen(oferta))
+
+
+EVENTO_GENERAR_ESPECIFICACION = "GENERAR_ESPECIFICACION"
+EVENTO_EVALUAR_OFERTA = "EVALUAR_OFERTA"
 
 MANEJADORES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     EVENTO_EXPEDIENTE_RECIBIDO: _manejar_expediente_recibido,
+    EVENTO_GENERAR_ESPECIFICACION: _manejar_generar_especificacion,
+    EVENTO_EVALUAR_OFERTA: _manejar_evaluar_oferta,
 }
 
 

@@ -59,6 +59,11 @@ Módulos clave:
 | `backend/documentos/exportador.py` | `.docx` oficiales: Especificación Técnica y Dictamen Técnico con bloque de firma + hash |
 | `mcp_server/herramientas.py` | Lógica determinista de las 4 herramientas MCP |
 | `mcp_server/server.py` | Servidor FastMCP (`stdio` o `streamable-http` en `:8765/mcp`) |
+| `backend/agentes/esquemas.py` | Contratos Pydantic de los 9 roles con bloque obligatorio `salida_de_escape` / `motivo_escape` |
+| `backend/agentes/infraestructura.py` | `ChatOpenRouter`, cliente MCP, publicador Kafka, MLflow autolog, `instrumentar` (bitácora + evento por nodo) |
+| `backend/agentes/grafo_especificacion.py` | Orquestador → Experto (×4) → Gestor de insumos → Auditor anti-sesgo (≤ 2 re-redacciones) → Revisor final → pausa |
+| `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada) → Revisor final → pausa |
+| `backend/agentes/comun.py` | Revisor final (Proxy DTI), pausa `interrupt` para el Director, Salida de Escape, ejecución/reanudación |
 
 Herramientas MCP: `buscar_codigo_insumo`, `auditar_sesgo_y_marcas`, `consultar_plantillas_rag`,
 `verificar_regla_producto_superior`. Si devuelven `requiere_revision_humana` / `salida_de_escape`,

@@ -22,11 +22,27 @@ curl http://localhost:${BACKEND_HOST_PORT:-8000}/api/health
 | MCP (streamable-http) | `http://localhost:8765/mcp` |
 | Kafka (desde el host) | `localhost:29092` |
 
+## Flujo multiagente (Fase 3)
+
+Dos grafos LangGraph (`backend/agentes/`) con 9 roles: Orquestador, 4 Expertos de dominio, Gestor de
+insumos, Auditor anti-sesgo (segundo LLM + `auditar_sesgo_y_marcas`, máx. 2 ciclos de re-redacción),
+Evaluador de ofertas y Revisor final (Proxy DTI). Cada nodo publica su avance en Kafka
+(`eventos-compras-ti`), escribe en la bitácora SHA-256 y queda trazado en MLflow (`compras-ti-agentes`).
+El flujo se pausa (`interrupt`) en `PENDIENTE_REVISION_HUMANA` hasta la decisión del Director.
+
+```bash
+# El agent-worker ejecuta el grafo al recibir eventos (requiere OPENROUTER_API_KEY en .env):
+#   {"tipo": "GENERAR_ESPECIFICACION", "expediente_id": N}   {"tipo": "EVALUAR_OFERTA", "oferta_id": N}
+# Demo end-to-end (LLM simulado si no hay API key):
+docker compose run --rm -e MCP_URL=http://mcp-server:8765/mcp backend python scripts/demo_flujo_multiagente.py
+```
+
 ## Pruebas
 
 ```bash
 ./scripts/run_tests.sh                 # PostgreSQL real dentro de Docker (suite completa)
 DJANGO_DB_ENGINE=sqlite pytest         # modo rápido sin Docker (omite pruebas exclusivas de PostgreSQL)
+./scripts/run_tests.sh -m openrouter   # pruebas reales contra OpenRouter (se omiten sin API key)
 ```
 
 > Los códigos de insumo y renglones de la semilla son ilustrativos; validarlos contra el Catálogo de

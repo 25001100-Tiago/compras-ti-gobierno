@@ -106,6 +106,17 @@ OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 MODELO_PRINCIPAL = os.environ.get("MODELO_PRINCIPAL", "anthropic/claude-3.5-sonnet")
 MODELO_AUDITOR = os.environ.get("MODELO_AUDITOR", "openai/gpt-4o-mini")
 
+# --- Orquestación multiagente (Fase 3) ---
+# Tópico donde cada nodo del grafo publica su evento de avance.
+KAFKA_TOPIC_AVANCE_AGENTES = os.environ.get("KAFKA_TOPIC_AVANCE_AGENTES", "eventos-compras-ti")
+# URL del servidor MCP (streamable-http). Vacía ⇒ las herramientas se ejecutan en proceso.
+MCP_URL = os.environ.get("MCP_URL", "")
+MLFLOW_EXPERIMENTO_AGENTES = os.environ.get("MLFLOW_EXPERIMENTO_AGENTES", "compras-ti-agentes")
+AGENTES_MLFLOW_HABILITADO = os.environ.get("AGENTES_MLFLOW_HABILITADO", "1") == "1"
+AGENTES_KAFKA_HABILITADO = os.environ.get("AGENTES_KAFKA_HABILITADO", "1") == "1"
+# El agent-worker lo activa: al recibir un expediente ejecuta el grafo de especificación.
+AGENTES_AUTO_EJECUTAR = os.environ.get("AGENTES_AUTO_EJECUTAR", "0") == "1"
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

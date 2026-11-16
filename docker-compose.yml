@@ -13,6 +13,8 @@ x-python-env: &python-env
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
   MODELO_PRINCIPAL: ${MODELO_PRINCIPAL:-anthropic/claude-3.5-sonnet}
   MODELO_AUDITOR: ${MODELO_AUDITOR:-openai/gpt-4o-mini}
+  KAFKA_TOPIC_AVANCE_AGENTES: ${KAFKA_TOPIC_AVANCE_AGENTES:-eventos-compras-ti}
+  MLFLOW_EXPERIMENTO_AGENTES: ${MLFLOW_EXPERIMENTO_AGENTES:-compras-ti-agentes}
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-inseguro-cambiar}
   DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
 
@@ -137,6 +139,9 @@ services:
     command: ["python", "backend/manage.py", "procesar_eventos_agentes"]
     environment:
       <<: *python-env
+      # Los agentes consumen las herramientas por protocolo MCP y ejecutan el grafo al recibir expedientes.
+      MCP_URL: ${MCP_URL:-http://mcp-server:8765/mcp}
+      AGENTES_AUTO_EJECUTAR: ${AGENTES_AUTO_EJECUTAR:-1}
     volumes:
       - ./:/app
     depends_on:

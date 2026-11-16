@@ -1,0 +1,192 @@
+"""Nodos compartidos por ambos grafos: AgenteRevisorFinal (Proxy DTI), pausa de revisión humana del
+Director de TI y Salida de Escape; además del estado base y la ejecución/reanudación instrumentada."""
+from __future__ import annotations
+
+import hashlib
+import operator
+from dataclasses import dataclass
+from typing import Annotated, Any, Callable, Literal, Optional, TypedDict
+
+from django.utils import timezone
+
+from core.models import BitacoraGobernanza, EvaluacionOferta, ExpedienteCompra
+
+from . import prompts
+from .esquemas import DecisionDirector, ResumenRevisorFinal, RevisionFinalLLM
+from .infraestructura import ContextoNodo, CorridaMLflow, Dependencias, instrumentar
+
+ESTADO_PENDIENTE = "PENDIENTE_REVISION_HUMANA"
+ESTADO_ESCAPE = "ESCAPE_HUMANO"
+
+
+class EstadoBase(TypedDict, total=False):
+    expediente_id: int
+    oferta_id: Optional[int]
+    salida_de_escape: bool
+    motivo_escape: Optional[str]
+    estado_flujo: str
+    resumen_revisor: dict
+    decision_director: dict
+    hashes_bitacora: Annotated[list[str], operator.add]
+    tokens_totales: Annotated[int, operator.add]
+
+
+def ruta_escape_o(siguiente: str) -> Callable[[dict], str]:
+    """Arista condicional estándar: si algún agente activó la salida de escape, se escala a humano."""
+
+    def ruta(estado: dict) -> str:
+        return "salida_de_escape" if estado.get("salida_de_escape") else siguiente
+
+    return ruta
+
+
+def _recortar(texto: str, limite: int = 2500) -> str:
+    return texto if len(texto) <= limite else texto[:limite] + "\n…[recortado]"
+
+
+def crear_nodo_revisor_final(
+    deps: Dependencias, *, grafo: str, ambito: Literal["expediente", "oferta"],
+    documento: Callable[[dict], tuple[str, str, dict]],
+):
+    """``documento(estado) -> (area_tecnica, requerimiento_rag, documento_dict)``."""
+
+    @instrumentar(deps, agente_rol="agente_revisor_final", fase="revision_final", grafo=grafo,
+                  entrada=lambda e: {"expediente_id": e["expediente_id"], "oferta_id": e.get("oferta_id")})
+    def revisor_final(estado: dict, ctx: ContextoNodo):
+        area, requerimiento, doc = documento(estado)
+        rag = ctx.herramienta("consultar_plantillas_rag", area_tecnica=area, requerimiento=requerimiento)
+        precedentes = [{"titulo": p["titulo"], "contenido": _recortar(p["contenido_markdown"])}
+                       for p in rag.get("precedentes", [])]
+        integridad = BitacoraGobernanza.verificar_integridad_expediente(estado["expediente_id"])
+        revision = ctx.llm("principal", "agente_revisor_final", RevisionFinalLLM, prompts.REVISOR_FINAL, {
+            "tipo_documento": "especificacion" if ambito == "expediente" else "dictamen",
+            "documento": doc,
+            "precedentes_aprobados": precedentes,
+            "integridad_bitacora": integridad,
+        })
+        motivos = []
+        if revision.salida_de_escape:
+            motivos.append(revision.motivo_escape)
+        if not revision.consistente_con_rag:
+            motivos.append("Inconsistencia con precedentes aprobados: " + "; ".join(revision.puntos_de_atencion))
+        if not integridad:
+            motivos.append("La cadena de hashes de la bitácora no es íntegra.")
+        escape = bool(motivos)
+        resumen = ResumenRevisorFinal(
+            **{**revision.model_dump(), "salida_de_escape": escape,
+               "motivo_escape": " | ".join(m for m in motivos if m) or None},
+            integridad_bitacora=integridad,
+            estado_flujo=ESTADO_ESCAPE if escape else ESTADO_PENDIENTE,
+        )
+        if ambito == "expediente":
+            ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(
+                estado=ExpedienteCompra.Estado.ESCAPE_HUMANO if escape
+                else ExpedienteCompra.Estado.PENDIENTE_REVISION_DIRECTOR,
+            )
+        salida = resumen.model_dump()
+        actualizacion = {"resumen_revisor": salida, "estado_flujo": resumen.estado_flujo}
+        if escape:
+            actualizacion |= {"salida_de_escape": True, "motivo_escape": resumen.motivo_escape}
+        return salida, actualizacion
+
+    return revisor_final
+
+
+def crear_nodo_pausa_director(deps: Dependencias, *, grafo: str, ambito: Literal["expediente", "oferta"]):
+    """Pausa el grafo (``langgraph.types.interrupt``) hasta que el Director de TI decida.
+
+    Al reanudar con :class:`DecisionDirector` se registra la decisión en bitácora; si aprueba, se firma
+    el expediente (especificación) o la oferta (dictamen).
+    """
+    from langgraph.types import interrupt
+
+    @instrumentar(deps, agente_rol="director_ti", fase="decision_director", grafo=grafo,
+                  entrada=lambda e: {"resumen_revisor": e.get("resumen_revisor", {}).get("resumen_ejecutivo", "")})
+    def pausa_revision_humana(estado: dict, ctx: ContextoNodo):
+        crudo = interrupt({
+            "estado_flujo": ESTADO_PENDIENTE,
+            "expediente_id": estado["expediente_id"],
+            "oferta_id": estado.get("oferta_id"),
+            "resumen_revisor": estado.get("resumen_revisor"),
+            "instruccion": "Reanudar con DecisionDirector(aprobado, nombre_director, observaciones).",
+        })
+        decision = DecisionDirector.model_validate(crudo)
+        ahora = timezone.now()
+        ultimo_hash = estado.get("hashes_bitacora", [""])[-1]
+        hash_firma = hashlib.sha256(
+            f"{ultimo_hash}{decision.nombre_director}{ahora.isoformat()}".encode()
+        ).hexdigest() if decision.aprobado else ""
+        if ambito == "expediente":
+            ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(
+                aprobado_por_director=decision.aprobado,
+                fecha_firma_director=ahora if decision.aprobado else None,
+                hash_firma_director=hash_firma,
+                estado=ExpedienteCompra.Estado.APROBADO_Y_FIRMADO if decision.aprobado
+                else ExpedienteCompra.Estado.OBSERVADO_POR_DIRECTOR,
+            )
+        else:
+            EvaluacionOferta.objects.filter(pk=estado["oferta_id"]).update(aprobado_por_director=decision.aprobado)
+        estado_flujo = "APROBADO_Y_FIRMADO" if decision.aprobado else "OBSERVADO_POR_DIRECTOR"
+        salida = {**decision.model_dump(), "hash_firma_director": hash_firma, "estado_flujo": estado_flujo}
+        return salida, {"decision_director": salida, "estado_flujo": estado_flujo}
+
+    return pausa_revision_humana
+
+
+def crear_nodo_escape(deps: Dependencias, *, grafo: str, ambito: Literal["expediente", "oferta"]):
+    @instrumentar(deps, agente_rol="salida_de_escape", fase="escalamiento_humano", grafo=grafo,
+                  entrada=lambda e: {"motivo_escape": e.get("motivo_escape")})
+    def salida_de_escape(estado: dict, ctx: ContextoNodo):
+        motivo = estado.get("motivo_escape") or "Salida de escape activada sin motivo explícito."
+        if ambito == "expediente":
+            ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(
+                estado=ExpedienteCompra.Estado.ESCAPE_HUMANO, salida_de_escape_activa=True,
+                motivo_salida_escape=motivo,
+            )
+        else:
+            oferta = EvaluacionOferta.objects.get(pk=estado["oferta_id"])
+            oferta.salida_de_escape_activa = True
+            oferta.motivo_salida_escape = motivo
+            oferta.save()  # recalcula el dictamen ⇒ PENDIENTE
+        salida = {"salida_de_escape": True, "motivo_escape": motivo, "estado_flujo": ESTADO_ESCAPE}
+        return salida, {"estado_flujo": ESTADO_ESCAPE}
+
+    return salida_de_escape
+
+
+# ---------------------------------------------------------------------------- ejecución
+@dataclass
+class EjecucionGrafo:
+    """Resultado de ejecutar un grafo: permite reanudarlo con la decisión del Director."""
+
+    grafo: Any
+    config: dict
+    estado: dict
+    nombre: str
+
+    @property
+    def pausado(self) -> bool:
+        return bool(self.estado.get("__interrupt__"))
+
+    def reanudar(self, decision: DecisionDirector | dict) -> dict:
+        from langgraph.types import Command
+
+        valor = decision.model_dump() if isinstance(decision, DecisionDirector) else decision
+        with CorridaMLflow(f"{self.nombre}-decision-director", {"grafo": self.nombre}):
+            self.estado = self.grafo.invoke(Command(resume=valor), self.config)
+        return self.estado
+
+
+def ejecutar(grafo_compilado, estado_inicial: dict, *, nombre: str, thread_id: str,
+             etiquetas: dict[str, str]) -> EjecucionGrafo:
+    config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 40,
+              "run_name": nombre, "tags": [nombre], "metadata": etiquetas}
+    with CorridaMLflow(f"{nombre}-{etiquetas.get('codigo_expediente', '')}", {"grafo": nombre, **etiquetas}) as corrida:
+        estado = grafo_compilado.invoke(estado_inicial, config)
+        corrida.registrar(
+            {"estado_flujo": estado.get("estado_flujo"), "salida_de_escape": estado.get("salida_de_escape", False),
+             "motivo_escape": estado.get("motivo_escape") or ""},
+            {"tokens_totales": float(estado.get("tokens_totales", 0)),
+             "pasos_bitacora": float(len(estado.get("hashes_bitacora", [])))},
+        )
+    return EjecucionGrafo(grafo_compilado, config, estado, nombre)

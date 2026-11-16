@@ -1,0 +1,42 @@
+# 2026-11-15T20:13:06-06:00 — Demo end-to-end Fase 3 contra el docker-compose (MCP HTTP + Kafka + MLflow)
+# Comando: docker compose run --rm -e MCP_URL=http://mcp-server:8765/mcp backend python scripts/demo_flujo_multiagente.py
+=== DEMO ===
+modo_llm=simulado mcp=http://mcp-server:8765/mcp kafka_topico=eventos-compras-ti mlflow=http://mlflow:5000
+especificacion: estado=PENDIENTE_REVISION_HUMANA ciclos=1 insumo=72001 pausado=True
+  #1 agente_orquestador               modelo=mock/claude-principal  tokens=202+11 7ms hash=9c989edfa3783305
+  #2 agente_experto_ciberseguridad    modelo=mock/claude-principal  tokens=392+46 500ms hash=51619da80703c701
+  #3 agente_gestor_insumos            modelo=determinista           tokens=0+0 62ms hash=d4e69b3acbc35af7
+  #4 agente_auditor_compras           modelo=mock/openai-auditor    tokens=243+3 51ms hash=54fc9b33fa25d163
+  #5 agente_experto_ciberseguridad    modelo=mock/claude-principal  tokens=503+49 67ms hash=5e1e3ce0e71991bc
+  #6 agente_gestor_insumos            modelo=determinista           tokens=0+0 63ms hash=d146b627c351205c
+  #7 agente_auditor_compras           modelo=mock/openai-auditor    tokens=212+1 47ms hash=b8e1ead62bc5a19b
+  #8 agente_revisor_final             modelo=mock/claude-principal  tokens=328+10 68ms hash=64887f0d52411d00
+integridad_especificacion: True
+dictamen: estado=PENDIENTE_REVISION_HUMANA dictamen=SI_CUMPLE items=["SUPERA_VALIDO", "SUPERA_VALIDO", "SUPERA_VALIDO"] hash=2537af83bc662873
+integridad_dictamen: True
+CODIGOS DEMO-F3-477947 DEMO-F3-477947-D
+=== KAFKA eventos-compras-ti ===
+DEMO-F3-14F22A 9 director_ti fcf32b5f823b1457 escape=False
+DEMO-F3-14F22A-D 2 agente_evaluador_ofertas caf1642f355ed7ea escape=False
+DEMO-F3-14F22A-D 3 agente_revisor_final 2ac09beb0204c07b escape=False
+DEMO-F3-477947 1 agente_orquestador 9c989edfa3783305 escape=False
+DEMO-F3-477947 2 agente_experto_ciberseguridad 51619da80703c701 escape=False
+DEMO-F3-477947 3 agente_gestor_insumos d4e69b3acbc35af7 escape=False
+DEMO-F3-477947 4 agente_auditor_compras 54fc9b33fa25d163 escape=False
+DEMO-F3-477947 5 agente_experto_ciberseguridad 5e1e3ce0e71991bc escape=False
+DEMO-F3-477947 6 agente_gestor_insumos d146b627c351205c escape=False
+DEMO-F3-477947 7 agente_auditor_compras b8e1ead62bc5a19b escape=False
+DEMO-F3-477947 8 agente_revisor_final 64887f0d52411d00 escape=False
+DEMO-F3-477947 9 director_ti b3b505f14ebbf9c5 escape=False
+DEMO-F3-477947-D 2 agente_evaluador_ofertas 9c41bba61ae2911e escape=False
+DEMO-F3-477947-D 3 agente_revisor_final bbe9e5ebf491a0fd escape=False
+=== MLFLOW ===
+experimento compras-ti-agentes 1
+run grafo_dictamen-DEMO-F3-477947-D FINISHED {'tokens_totales': 1027.0, 'pasos_bitacora': 2.0}
+run grafo_especificacion-decision-director FINISHED {}
+run grafo_especificacion-DEMO-F3-477947 FINISHED {'tokens_totales': 2000.0, 'pasos_bitacora': 8.0}
+run grafo_dictamen-DEMO-F3-14F22A-D FINISHED {'tokens_totales': 1027.0, 'pasos_bitacora': 2.0}
+trace tr-8688cbbaf OK spans=9 ['agente_evaluador_ofertas', 'agente_evaluador_ofertas:mock/claude-principal', 'agente_evaluador_ofertas:validacion_cruzada:mock/openai-auditor', 'agente_revisor_final', 'agente_revisor_final:mock/claude-principal']
+trace tr-6f881305f OK spans=2 []
+trace tr-0ce19c266 OK spans=24 ['agente_auditor_compras', 'agente_auditor_compras:mock/openai-auditor', 'agente_experto_ciberseguridad', 'agente_experto_ciberseguridad:mock/claude-principal', 'agente_gestor_insumos', 'agente_orquestador', 'agente_orquestador:mock/claude-principal', 'agente_revisor_final']
+trace tr-60d0bdae3 OK spans=9 ['agente_evaluador_ofertas', 'agente_evaluador_ofertas:mock/claude-principal', 'agente_evaluador_ofertas:validacion_cruzada:mock/openai-auditor', 'agente_revisor_final', 'agente_revisor_final:mock/claude-principal']
