@@ -128,4 +128,4 @@ tests/test_flujo_multiagente.py::test_mlflow_autolog_de_langchain_se_activa PASS
 SKIPPED [1] tests/test_flujo_multiagente.py:477: OPENROUTER_API_KEY no configurada
 SKIPPED [1] tests/test_flujo_multiagente.py:488: OPENROUTER_API_KEY no configurada
 SKIPPED [1] tests/test_flujo_multiagente.py:498: OPENROUTER_API_KEY no configurada
-======================= 108 passed, 3 skipped in 16.85s ========================
+======================= 108 passed, 3 skipped in 16.45s ========================

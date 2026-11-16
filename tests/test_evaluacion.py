@@ -62,7 +62,11 @@ def test_suite_completa_cumple_metricas_de_exito(semilla, es_postgres):
     assert m["precision_insumos_asignados"] == 1.0, detalle
     if es_postgres:  # la exactitud se exige con la búsqueda de producción (pgvector + pg_trgm)
         assert m["exactitud_insumos"] == 1.0, detalle
-    assert m["marcas_detectadas"] == m["marcas_casos"] == 4
+    # Toda marca oculta que llega al auditor se detecta (un caso escalado antes por el gestor no llega).
+    auditados = [r for r in resultados if "marca_oculta" in r.categoria and not r.salida_de_escape]
+    assert all(r.marcas_detectadas_en_borrador for r in auditados), detalle
+    if es_postgres:
+        assert m["marcas_detectadas"] == m["marcas_casos"] == 4
     assert m["marcas_en_documento_final"] == 0
     assert m["integridad_bitacora_ok"] == 12
     por_caso = {r.caso: r for r in resultados}
