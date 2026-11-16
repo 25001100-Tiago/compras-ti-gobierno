@@ -152,18 +152,20 @@ MARCAS: list[tuple[str, str, bool]] = [
     (r"intel", "Intel", False), (r"core\s*i[3579]", "Intel", False), (r"xeon", "Intel", False),
     (r"celeron|pentium", "Intel", False),
     (r"AMD", "AMD", True), (r"ryzen", "AMD", False), (r"epyc", "AMD", False), (r"radeon", "AMD", False),
-    (r"nvidia|geforce|quadro", "NVIDIA", False),
+    (r"nvidia|ge[\s-]*force|quadro", "NVIDIA", False),
     (r"cisco", "Cisco", False), (r"catalyst", "Cisco", False), (r"meraki", "Cisco", False),
-    (r"fortinet|fortigate|forti(?:os|analyzer|manager)", "Fortinet", False),
+    # Nombres compuestos admiten espacio o guion intermedio ("Forti Gate", "Think-Pad") para evitar evasiones.
+    (r"forti[\s-]*net|forti[\s-]*gate|forti(?:os|analyzer|manager)", "Fortinet", False),
     (r"palo\s*alto", "Palo Alto Networks", False), (r"sophos", "Sophos", False),
     (r"check\s*point", "Check Point", False), (r"sonicwall", "SonicWall", False),
     (r"juniper", "Juniper", False), (r"aruba", "Aruba", False), (r"ubiquiti|unifi", "Ubiquiti", False),
     (r"huawei", "Huawei", False), (r"mikrotik", "MikroTik", False),
-    (r"dell", "Dell", False), (r"optiplex|latitude|precision\s+\d|poweredge", "Dell", False),
+    (r"dell", "Dell", False), (r"opti[\s-]*plex|latitude|precision\s+\d|power[\s-]*edge", "Dell", False),
     (r"HPE?", "HP", True), (r"hewlett[\s-]*packard", "HP", False),
-    (r"proliant|elitebook|probook|prodesk", "HP", False),
-    (r"lenovo|thinkpad|thinkcentre|thinksystem", "Lenovo", False),
-    (r"apple|macbook|imac|iphone|ipad", "Apple", False),
+    (r"pro[\s-]*liant|elite[\s-]*book|pro[\s-]*book|pro[\s-]*desk", "HP", False),
+    (r"lenovo|think[\s-]*pad|think[\s-]*centre|think[\s-]*system", "Lenovo", False),
+    (r"apple|mac[\s-]*book|imac|iphone|ipad", "Apple", False),
+    (r"smart[\s-]*ups", "APC", False),
     (r"asus", "ASUS", False), (r"acer", "Acer", False), (r"samsung", "Samsung", False),
     (r"microsoft", "Microsoft", False), (r"windows(?:\s+server)?", "Microsoft", False),
     (r"office\s*365|microsoft\s*365|azure|sql\s*server", "Microsoft", False),
@@ -355,6 +357,8 @@ _CANTIDAD_RE = re.compile(
 _MENOR_ES_MEJOR = re.compile(
     r"tiempo\s+de\s+(respuesta|atenci|reparaci|soluci|entrega|restaur)|latencia|rpo|rto|peso|m[aá]ximo|"
     r"\bmax\b|consumo|ruido|demora", re.IGNORECASE)
+_TIEMPO_DE_RESPUESTA = re.compile(
+    r"tiempo\s+(?:m[aá]ximo\s+)?de\s+(respuesta|atenci|reparaci|soluci|restaur)|latencia|\brpo\b|\brto\b", re.IGNORECASE)
 _MAYOR_ES_MEJOR_TIEMPO = re.compile(r"garant|vigencia|soporte|retenci|autonom|bater|licenciamiento|suscripci", re.I)
 
 
@@ -400,7 +404,10 @@ def verificar_regla_producto_superior(requisito_minimo: str, ofertado_proveedor:
 
     dimension = minimo["dimension"]
     menor_es_mejor = bool(_MENOR_ES_MEJOR.search(requisito_minimo)) or dimension == "peso"
-    if dimension == "tiempo" and _MAYOR_ES_MEJOR_TIEMPO.search(requisito_minimo):
+    # "Garantía/soporte/vigencia" ⇒ mayor es mejor, salvo que el requisito sea explícitamente un tiempo de
+    # respuesta/atención (p. ej. "Tiempo de respuesta de soporte: máximo 4 horas").
+    if (dimension == "tiempo" and _MAYOR_ES_MEJOR_TIEMPO.search(requisito_minimo)
+            and not _TIEMPO_DE_RESPUESTA.search(requisito_minimo)):
         menor_es_mejor = False
     a, b = minimo["valor_base"], ofertado["valor_base"]
     tolerancia = max(abs(a), abs(b)) * 1e-9

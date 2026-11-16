@@ -338,6 +338,20 @@ def test_auditar_no_confunde_palabras_comunes_con_marcas():
     assert herramientas.auditar_sesgo_y_marcas(json.dumps(espec))["total_hallazgos"] == 0
 
 
+@pytest.mark.parametrize("texto, marca", [
+    # Regresión Fase 5: nombres compuestos separados para evadir la detección.
+    ("firewall Forti Gate 200F", "Fortinet"),
+    ("portátil Think-Pad T14 o similar", "Lenovo"),
+    ("equipo tipo Opti Plex 7010", "Dell"),
+    ("UPS Smart-UPS de 3 kVA", "APC"),
+    ("tarjeta Ge Force de 8 GB", "NVIDIA"),
+])
+def test_auditar_detecta_marcas_con_separadores(texto, marca):
+    r = herramientas.auditar_sesgo_y_marcas(json.dumps({"caracteristicas": [{"caracteristica": "x", "especificacion_minima": texto}]}))
+    assert r["aprobado"] is False
+    assert marca in {h["marca"] for h in r["hallazgos"]}
+
+
 def test_auditar_json_invalido():
     r = herramientas.auditar_sesgo_y_marcas("{no es json")
     assert r["aprobado"] is False and "JSON inválido" in r["error"]
@@ -380,6 +394,10 @@ def test_consultar_plantillas_rag_puede_recuperar_dictamenes_y_valida_area(semil
     ("SLA de disponibilidad de 99.9 %", "99.95 %", "SUPERA_VALIDO"),
     ("SLA de disponibilidad de 99.9 %", "99.5 %", "NO_CUMPLE"),
     ("Tiempo de respuesta máximo de 8 horas", "4 horas", "SUPERA_VALIDO"),
+    # Regresión Fase 5: "soporte" no debe invertir el criterio de un tiempo de respuesta.
+    ("Tiempo de respuesta de soporte técnico: máximo 4 horas", "2 horas", "SUPERA_VALIDO"),
+    ("Tiempo de respuesta de soporte técnico: máximo 4 horas", "8 horas", "NO_CUMPLE"),
+    ("Vigencia del soporte: mínimo 3 años", "5 años", "SUPERA_VALIDO"),
     ("Tiempo de respuesta de 4 horas", "1 día", "NO_CUMPLE"),
     ("Garantía de 36 meses", "5 años", "SUPERA_VALIDO"),
     ("Garantía de 3 años", "24 meses", "NO_CUMPLE"),
