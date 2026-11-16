@@ -58,7 +58,7 @@ class LLMOpenRouter:
     """Modelo servido por OpenRouter vía ``langchain_openrouter.ChatOpenRouter`` con salida estructurada."""
 
     def __init__(self, modelo: str, *, api_key: str | None = None, temperatura: float = 0.0,
-                 timeout: float = 120, max_reintentos: int = 2):
+                 timeout: float = 120, max_reintentos: int = 2, max_tokens: int | None = None):
         from langchain_openrouter import ChatOpenRouter
 
         self.modelo = modelo
@@ -66,8 +66,13 @@ class LLMOpenRouter:
             model=modelo,
             api_key=api_key or settings.OPENROUTER_API_KEY,
             temperature=temperatura,
-            timeout=timeout,
+            # ChatOpenRouter espera MILISEGUNDOS (SDK `timeout_ms`). Pasar segundos (p. ej. 120) hacía que cada
+            # intento expirara a los 120 ms y el SDK reintentara errores de conexión hasta 1 hora.
+            timeout=int(timeout * 1000),
             max_retries=max_reintentos,
+            # Sin límite explícito OpenRouter reserva el máximo del modelo (p. ej. 65 536 tokens) y rechaza la
+            # solicitud si el saldo no lo cubre; las salidas estructuradas de los agentes caben en ~4k tokens.
+            max_tokens=max_tokens or settings.LLM_MAX_TOKENS,
             app_title="compras-ti-gobierno",
         )
 

@@ -6,6 +6,13 @@ from django.db import connection
 def pytest_collection_modifyitems(config, items):
     from django.conf import settings
 
+    # Las pruebas reales contra OpenRouter consumen créditos: solo corren si se piden con `-m openrouter`.
+    if "openrouter" not in (config.getoption("-m") or ""):
+        omitir_real = pytest.mark.skip(reason="prueba real de OpenRouter: ejecutar con -m openrouter")
+        for item in items:
+            if "openrouter" in item.keywords:
+                item.add_marker(omitir_real)
+
     if settings.DATABASES["default"]["ENGINE"].endswith("sqlite3"):
         omitir = pytest.mark.skip(reason="requiere PostgreSQL (modo rápido SQLite activo)")
         for item in items:

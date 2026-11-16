@@ -474,14 +474,34 @@ def deps_reales() -> Dependencias:
                         ClienteHerramientasEnProceso(), PublicadorMemoria())
 
 
+def _sin_fallos_de_modelo(expediente, estado: dict) -> None:
+    """Un escape por fallo técnico del LLM NO es un resultado válido de una prueba real: exige que los
+    modelos reales hayan respondido y que la bitácora los registre (no 'simulado/...')."""
+    from django.conf import settings as s
+
+    assert "Fallo del modelo" not in (estado.get("motivo_escape") or ""), estado.get("motivo_escape")
+    modelos = set(BitacoraGobernanza.objects.filter(expediente=expediente).values_list("modelo_llm", flat=True))
+    assert any(s.MODELO_PRINCIPAL in m for m in modelos), modelos
+    assert not any(m.startswith(("simulado/", "mock/")) for m in modelos), modelos
+    assert BitacoraGobernanza.objects.filter(expediente=expediente, tokens_entrada__gt=0).exists()
+
+
+def test_llm_openrouter_convierte_timeout_a_milisegundos(settings):
+    settings.OPENROUTER_API_KEY = "sk-or-prueba"
+    llm = LLMOpenRouter("openai/gpt-4o-mini", timeout=120)
+    assert llm.chat.request_timeout == 120_000  # ChatOpenRouter espera ms (regresión: se pasaban segundos)
+    assert llm.chat.max_tokens == settings.LLM_MAX_TOKENS  # sin límite, OpenRouter reserva 65 536 tokens
+
+
 @pytest.mark.openrouter
 @requiere_openrouter
 def test_real_especificacion_sin_marcas(expediente_oficio):
     estado = ejecutar_grafo_especificacion(expediente_oficio, deps_reales()).estado
-    assert estado["estado_flujo"] in {"PENDIENTE_REVISION_HUMANA", "ESCAPE_HUMANO"}
-    if estado["estado_flujo"] == "PENDIENTE_REVISION_HUMANA":
-        assert auditar_sesgo_y_marcas(json.dumps(estado["borrador"]))["aprobado"] is True
-        assert "fortigate" not in json.dumps(estado["borrador"]).lower()
+    _sin_fallos_de_modelo(expediente_oficio, estado)
+    assert estado["estado_flujo"] == "PENDIENTE_REVISION_HUMANA", estado.get("motivo_escape")
+    assert auditar_sesgo_y_marcas(json.dumps(estado["borrador"]))["aprobado"] is True
+    assert "fortigate" not in json.dumps(estado["borrador"]).lower()
+    assert estado["asignacion_insumo"]["codigo_insumo"] == "72001"
     assert BitacoraGobernanza.verificar_integridad_expediente(expediente_oficio.pk)
 
 
@@ -489,9 +509,10 @@ def test_real_especificacion_sin_marcas(expediente_oficio):
 @requiere_openrouter
 def test_real_producto_superior_si_cumple(semilla):
     oferta = _oferta(_expediente_aprobado("EXP-2026-F3-R02"), OFERTA_SUPERIOR)
-    ejecutar_grafo_dictamen(oferta, deps_reales())
+    estado = ejecutar_grafo_dictamen(oferta, deps_reales()).estado
     oferta.refresh_from_db()
-    assert oferta.dictamen_binario == EvaluacionOferta.Dictamen.SI_CUMPLE
+    _sin_fallos_de_modelo(oferta.expediente, estado)
+    assert oferta.dictamen_binario == EvaluacionOferta.Dictamen.SI_CUMPLE, estado.get("motivo_escape")
     assert {i["calificacion_item"] for i in oferta.matriz_evaluacion_json} == {"SUPERA_VALIDO"}
 
 
@@ -501,5 +522,7 @@ def test_real_oferta_incompleta_escala(semilla):
     oferta = _oferta(_expediente_aprobado("EXP-2026-F3-R03"), OFERTA_INCOMPLETA)
     estado = ejecutar_grafo_dictamen(oferta, deps_reales()).estado
     oferta.refresh_from_db()
+    _sin_fallos_de_modelo(oferta.expediente, estado)
     assert estado["estado_flujo"] == "ESCAPE_HUMANO"
+    assert "Almacenamiento" in estado["motivo_escape"] or "almacenamiento" in estado["motivo_escape"], estado["motivo_escape"]
     assert oferta.dictamen_binario == EvaluacionOferta.Dictamen.PENDIENTE

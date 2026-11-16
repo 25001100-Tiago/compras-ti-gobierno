@@ -103,8 +103,9 @@ KAFKA_BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092"
 KAFKA_TOPIC_EXPEDIENTES = os.environ.get("KAFKA_TOPIC_EXPEDIENTES", "expedientes.eventos")
 MLFLOW_TRACKING_URI = os.environ.get("MLFLOW_TRACKING_URI", "http://mlflow:5000")
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
-MODELO_PRINCIPAL = os.environ.get("MODELO_PRINCIPAL", "anthropic/claude-3.5-sonnet")
+MODELO_PRINCIPAL = os.environ.get("MODELO_PRINCIPAL", "anthropic/claude-sonnet-5.5")
 MODELO_AUDITOR = os.environ.get("MODELO_AUDITOR", "openai/gpt-4o-mini")
+LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "4096"))
 
 # --- Orquestación multiagente (Fase 3) ---
 # Tópico donde cada nodo del grafo publica su evento de avance.
