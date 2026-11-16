@@ -2,16 +2,32 @@
 
 Sistema multiagente para redactar **Especificaciones Técnicas** sin marcas y emitir **Dictámenes
 Técnicos** binarios ("SÍ CUMPLE" / "NO CUMPLE") en un Departamento de TI Gubernamental de Guatemala,
-con trazabilidad SHA-256 encadenada y firma obligatoria del Director de TI. Ver `CLAUDE.md`.
+con trazabilidad SHA-256 encadenada y firma obligatoria del Director de TI.
+
+- `CLAUDE.md` — arquitectura, reglas de gobernanza y convenciones (fuente de verdad para agentes).
+- `DECISIONES.md` — registro de decisiones técnicas y pendientes conocidos.
+- `docs/evidencia/` — salidas de pruebas, verificaciones en vivo y `metricas_exito.md`.
+
+| Fase | Entregable |
+|---|---|
+| 1 | Modelos de gobernanza, bitácora SHA-256, semilla de insumos/RAG, docker-compose (7 servicios) |
+| 2 | Extractor PDF/DOCX (docling → PyMuPDF/python-docx), exportador `.docx` oficial, servidor MCP con 4 herramientas |
+| 3 | Grafos LangGraph con 9 roles (OpenRouter), eventos Kafka, trazas MLflow, Salida de Escape |
+| 4 | API Django Ninja (carga, SSE, firma del Director, descargas) y frontend React de 3 pantallas |
+| 5 | Suite de evaluación de 12 casos en MLflow, métricas de éxito y auditoría e2e del stack |
 
 ## Inicio rápido
 
 ```bash
-cp .env.example .env            # ajustar OPENROUTER_API_KEY y, si hay conflicto, *_HOST_PORT
-docker compose up -d --build
+cp .env.example .env            # ajustar OPENROUTER_API_KEY, DIRECTOR_TOKEN y, si hay conflicto, *_HOST_PORT
+docker compose up -d --build    # los 7 servicios deben quedar "healthy"
 docker compose exec backend python backend/manage.py seed_datos_ti
 curl http://localhost:${BACKEND_HOST_PORT:-8000}/api/health
+python3 scripts/auditoria_e2e.py   # autoinspección completa del stack
 ```
+
+Los puertos de la tabla son los de por defecto; en este equipo el `.env` usa `BACKEND_HOST_PORT=8010` y
+`MLFLOW_HOST_PORT=5010` (ver DECISIONES D-01).
 
 | Servicio | URL (host) |
 |---|---|
@@ -51,6 +67,31 @@ docker compose run --rm -e MCP_URL=http://mcp-server:8765/mcp backend python scr
 
 El frontend (`http://localhost:5173`) tiene tres pantallas: **Nuevo Proceso**, **Monitor Multiagente en Vivo**
 y **Bandeja de Revisión y Firma del Director de TI**.
+
+## Evaluación de calidad y auditoría (Fase 5)
+
+```bash
+# Suite de 12 casos (marcas ocultas, códigos de insumo capciosos, ofertas exactas/superiores/incumplidas).
+# Registra la corrida en MLflow (experimento "compras-ti-evaluacion") y escribe docs/evidencia/metricas_exito.md
+docker compose run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e MCP_URL=http://mcp-server:8765/mcp \
+    backend python scripts/evaluar_calidad_mlflow.py [--llm auto|openrouter|simulado]
+
+# Autoinspección e2e desde el host (solo Python estándar): servicios healthy, flujo de Especificación y
+# de Dictamen de principio a fin por la API, eventos en Kafka y trazas en MLflow.
+python3 scripts/auditoria_e2e.py --salida docs/evidencia/auditoria_e2e.txt
+```
+
+| Métrica de éxito | Línea base | Objetivo | Último resultado (`docs/evidencia/metricas_exito.md`) |
+|---|---|---|---|
+| a) Errores en dictámenes técnicos | 2 de cada 10 | ≤ 0.5 de cada 10 | 0 de cada 10 (6 dictámenes) |
+| b) Exactitud de códigos de insumo | — | ≥ 95 % | 100 % (6/6) |
+| c) Tiempo efectivo por expediente | — | medición | media ≈ 0.9 s, p95 ≈ 1.2 s (sin latencia de LLM) |
+
+> **Importante:** sin `OPENROUTER_API_KEY` la evaluación y la auditoría usan el modo `simulado` (agentes
+> deterministas, `backend/agentes/simulado.py`): herramientas MCP, controles, bitácora, Kafka y MLflow son
+> reales, pero no se mide la calidad de un LLM ni su latencia. Con la key configurada, repetir con
+> `--llm openrouter` para obtener las cifras definitivas. El agent-worker nunca usa el modo simulado por sí solo;
+> se invoca explícitamente con `manage.py ejecutar_flujo_agentes --llm simulado`.
 
 ## Pruebas
 

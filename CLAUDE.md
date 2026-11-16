@@ -65,6 +65,9 @@ Módulos clave:
 | `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada) → Revisor final → pausa |
 | `backend/api/endpoints.py` | API Ninja: carga de oficios/ofertas → Kafka, consulta, bitácora, SSE `/stream`, `revision-director` (cabecera `X-Director-Token`), descargas `.docx` |
 | `frontend/src/pantallas/` | Nuevo Proceso · Monitor Multiagente (SSE, 4 fases) · Bandeja de Revisión y Firma del Director |
+| `backend/agentes/simulado.py` | Agentes deterministas (modo `simulado`, sin API key) para evaluación y auditoría |
+| `scripts/evaluar_calidad_mlflow.py` | Suite de 12 casos → MLflow + `docs/evidencia/metricas_exito.md` |
+| `scripts/auditoria_e2e.py` | Autoinspección del stack (servicios healthy, flujos e2e, Kafka, MLflow) |
 | `backend/agentes/comun.py` | Revisor final (Proxy DTI), pausa `interrupt` para el Director, Salida de Escape, ejecución/reanudación |
 
 Herramientas MCP: `buscar_codigo_insumo`, `auditar_sesgo_y_marcas`, `consultar_plantillas_rag`,

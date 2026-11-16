@@ -288,7 +288,8 @@ class CorridaMLflow:
             try:
                 import mlflow
 
-                mlflow.start_run(run_name=self.nombre, tags=self.etiquetas)
+                # Anidada si ya hay una corrida activa (p. ej. la suite de evaluación por caso).
+                mlflow.start_run(run_name=self.nombre, tags=self.etiquetas, nested=mlflow.active_run() is not None)
                 self.activa = True
             except Exception:
                 logger.exception("No se pudo abrir la corrida MLflow")
@@ -322,8 +323,15 @@ class Dependencias:
     publicador: PublicadorEventos = field(default_factory=PublicadorMemoria)
 
     @classmethod
-    def produccion(cls) -> "Dependencias":
-        principal, auditor = crear_llms_openrouter()
+    def produccion(cls, llm: str = "openrouter") -> "Dependencias":
+        """Servicios reales (MCP, Kafka). ``llm='simulado'`` usa los agentes deterministas de
+        ``agentes.simulado`` (quedan registrados como ``simulado/...`` en la bitácora)."""
+        if llm == "simulado":
+            from .simulado import crear_llms_simulados
+
+            principal, auditor = crear_llms_simulados()
+        else:
+            principal, auditor = crear_llms_openrouter()
         publicador: PublicadorEventos = PublicadorKafka() if settings.AGENTES_KAFKA_HABILITADO else PublicadorMemoria()
         return cls(principal, auditor, crear_cliente_herramientas(), publicador)
 

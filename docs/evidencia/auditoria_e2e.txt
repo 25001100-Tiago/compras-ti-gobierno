@@ -1,0 +1,43 @@
+# Auditoría e2e — 2026-11-15T23:28:13-0600
+API http://localhost:8010/api · LLM: simulado (sin OPENROUTER_API_KEY)
+
+## 1. Servicios del docker-compose
+  ✅ db — healthy
+  ✅ kafka — healthy
+  ✅ mlflow — healthy
+  ✅ mcp-server — healthy
+  ✅ backend — healthy
+  ✅ agent-worker — healthy
+  ✅ frontend — healthy
+
+## 2. Flujo de Especificación Técnica
+  ✅ POST /api/expedientes (PDF) → 202 y evento en Kafka — {'expediente_id': 23, 'oferta_id': None, 'codigo_expediente': 'EXP-2026-45CFF1', 'estado': 'RECIBIDO', 'evento_publicado': True, 'caracteres_extraidos': 402, 'url_stream': '/api/expedientes/23/stream'
+  ✅ Texto del PDF extraído con marcador de página
+  ✅ agent-worker consumió EXPEDIENTE_RECIBIDO de Kafka (paso 'orquestador' en bitácora)
+  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 5, "segundos": 3.231, "llm": "simulado"}
+  ✅ Grafo de especificación ejecutado de principio a fin
+  ✅ Expediente en PENDIENTE_REVISION_DIRECTOR — PENDIENTE_REVISION_DIRECTOR
+  ✅ Código de insumo asignado — 70004
+  ✅ Bitácora íntegra (6 pasos encadenados SHA-256)
+  ✅ SSE /stream transmite un evento por paso — 6 eventos
+  ✅ Firma sin clave del Director rechazada — HTTP 403
+  ✅ Director aprueba y firma — HTTP 200
+  ✅ Descarga del .docx oficial de la especificación — 38867 bytes
+
+## 3. Flujo de Dictamen Técnico
+  ✅ POST /api/ofertas (PDF de 3 páginas) → 202 y evento en Kafka — {'expediente_id': 23, 'oferta_id': 16, 'codigo_expediente': 'EXP-2026-45CFF1', 'estado': 'APROBADO_Y_FIRMADO', 'evento_publicado': True, 'caracteres_extraidos': 240, 'url_stream': '/api/expedientes/23
+  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 2, "segundos": 3.098, "llm": "simulado"}
+  ✅ Grafo de dictamen ejecutado de principio a fin
+  ✅ Oferta superior calificada SÍ CUMPLE — SI_CUMPLE; ítems ['SUPERA_VALIDO', 'SUPERA_VALIDO', 'SUPERA_VALIDO']; páginas [2, 2, 3]
+  ✅ Dictamen sellado en la bitácora
+  ✅ Director aprueba el dictamen — HTTP 200
+  ✅ Descarga del .docx oficial del dictamen — 38951 bytes
+  ✅ Bitácora íntegra tras ambos flujos (11 pasos)
+
+## 4. Kafka y MLflow
+  ✅ Eventos de avance en Kafka 'eventos-compras-ti' para EXP-2026-45CFF1 — 7 eventos; roles ['agente_auditor_compras', 'agente_evaluador_ofertas', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final']
+  · MLflow run grafo_dictamen-EXP-2026-45CFF1 (FINISHED): 1 traza(s); spans de agentes ['agente_evaluador_ofertas', 'agente_revisor_final']
+  · MLflow run grafo_especificacion-EXP-2026-45CFF1 (FINISHED): 1 traza(s); spans de agentes ['agente_auditor_compras', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final']
+  ✅ Trazas de ambos grafos registradas en MLflow (experimento compras-ti-agentes) — ['grafo_dictamen', 'grafo_especificacion']
+
+## Resultado: ✅ AUDITORÍA APROBADA

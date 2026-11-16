@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
+from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -43,9 +45,15 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"agent-worker escuchando '{settings.KAFKA_TOPIC_EXPEDIENTES}' en {settings.KAFKA_BOOTSTRAP_SERVERS}"
         ))
-        for mensaje in consumidor:
-            try:
-                resultado = procesar_evento(mensaje.value)
-                logger.info("Evento procesado %s → %s", mensaje.value, resultado)
-            except Exception:  # el worker no debe morir por un evento defectuoso
-                logger.exception("Error procesando evento %s", mensaje.value)
+        # Latido para el healthcheck de Docker: se renueva en cada ciclo de poll (y tras cada evento).
+        latido = Path(os.environ.get("AGENT_WORKER_LATIDO", "/tmp/agent-worker.latido"))
+        while True:
+            latido.touch()
+            for mensajes in consumidor.poll(timeout_ms=5000).values():
+                for mensaje in mensajes:
+                    try:
+                        resultado = procesar_evento(mensaje.value)
+                        logger.info("Evento procesado %s → %s", mensaje.value, resultado)
+                    except Exception:  # el worker no debe morir por un evento defectuoso
+                        logger.exception("Error procesando evento %s", mensaje.value)
+                    latido.touch()
