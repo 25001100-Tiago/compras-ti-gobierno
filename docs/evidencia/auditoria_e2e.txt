@@ -1,5 +1,5 @@
-# Auditoría e2e — 2026-11-15T23:28:13-0600
-API http://localhost:8010/api · LLM: simulado (sin OPENROUTER_API_KEY)
+# Auditoría e2e — 2026-11-16T00:20:15-0600
+API http://localhost:8010/api · LLM: simulado
 
 ## 1. Servicios del docker-compose
   ✅ db — healthy
@@ -11,10 +11,10 @@ API http://localhost:8010/api · LLM: simulado (sin OPENROUTER_API_KEY)
   ✅ frontend — healthy
 
 ## 2. Flujo de Especificación Técnica
-  ✅ POST /api/expedientes (PDF) → 202 y evento en Kafka — {'expediente_id': 23, 'oferta_id': None, 'codigo_expediente': 'EXP-2026-45CFF1', 'estado': 'RECIBIDO', 'evento_publicado': True, 'caracteres_extraidos': 402, 'url_stream': '/api/expedientes/23/stream'
+  ✅ POST /api/expedientes (PDF) → 202 y evento en Kafka — {'expediente_id': 48, 'oferta_id': None, 'codigo_expediente': 'EXP-2026-8D8689', 'estado': 'RECIBIDO', 'evento_publicado': True, 'caracteres_extraidos': 402, 'url_stream': '/api/expedientes/48/stream'
   ✅ Texto del PDF extraído con marcador de página
   ✅ agent-worker consumió EXPEDIENTE_RECIBIDO de Kafka (paso 'orquestador' en bitácora)
-  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 5, "segundos": 3.231, "llm": "simulado"}
+  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 5, "segundos": 3.635, "llm": "simulado"}
   ✅ Grafo de especificación ejecutado de principio a fin
   ✅ Expediente en PENDIENTE_REVISION_DIRECTOR — PENDIENTE_REVISION_DIRECTOR
   ✅ Código de insumo asignado — 70004
@@ -25,19 +25,25 @@ API http://localhost:8010/api · LLM: simulado (sin OPENROUTER_API_KEY)
   ✅ Descarga del .docx oficial de la especificación — 38867 bytes
 
 ## 3. Flujo de Dictamen Técnico
-  ✅ POST /api/ofertas (PDF de 3 páginas) → 202 y evento en Kafka — {'expediente_id': 23, 'oferta_id': 16, 'codigo_expediente': 'EXP-2026-45CFF1', 'estado': 'APROBADO_Y_FIRMADO', 'evento_publicado': True, 'caracteres_extraidos': 240, 'url_stream': '/api/expedientes/23
-  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 2, "segundos": 3.098, "llm": "simulado"}
+  ✅ POST /api/ofertas (PDF de 3 páginas) → 202 y evento en Kafka — {'expediente_id': 48, 'oferta_id': 29, 'codigo_expediente': 'EXP-2026-8D8689', 'estado': 'APROBADO_Y_FIRMADO', 'evento_publicado': True, 'caracteres_extraidos': 240, 'url_stream': '/api/expedientes/48
+  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 2, "segundos": 3.565, "llm": "simulado"}
   ✅ Grafo de dictamen ejecutado de principio a fin
   ✅ Oferta superior calificada SÍ CUMPLE — SI_CUMPLE; ítems ['SUPERA_VALIDO', 'SUPERA_VALIDO', 'SUPERA_VALIDO']; páginas [2, 2, 3]
   ✅ Dictamen sellado en la bitácora
   ✅ Director aprueba el dictamen — HTTP 200
-  ✅ Descarga del .docx oficial del dictamen — 38951 bytes
-  ✅ Bitácora íntegra tras ambos flujos (11 pasos)
+  ✅ Descarga del .docx oficial del dictamen — 38956 bytes
+  ✅ Bitácora íntegra tras ambos flujos (13 pasos)
 
-## 4. Kafka y MLflow
-  ✅ Eventos de avance en Kafka 'eventos-compras-ti' para EXP-2026-45CFF1 — 7 eventos; roles ['agente_auditor_compras', 'agente_evaluador_ofertas', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final']
-  · MLflow run grafo_dictamen-EXP-2026-45CFF1 (FINISHED): 1 traza(s); spans de agentes ['agente_evaluador_ofertas', 'agente_revisor_final']
-  · MLflow run grafo_especificacion-EXP-2026-45CFF1 (FINISHED): 1 traza(s); spans de agentes ['agente_auditor_compras', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final']
+## 4. Modelos registrados en BitacoraGobernanza
+  · modelos: ['simulado/auditor-determinista', 'simulado/principal-determinista'] · tokens: 2502 · latencia total agentes: 1666 ms
+  ✅ Pasos del modo simulado identificados como 'simulado/...'
+  ✅ Integridad SHA-256 intacta
+
+## 5. Kafka y MLflow
+  ✅ Eventos de avance en Kafka 'eventos-compras-ti' para EXP-2026-8D8689 — 9 eventos; roles ['agente_auditor_compras', 'agente_evaluador_ofertas', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final', 'salida_de_escape']
+  · MLflow run grafo_dictamen-EXP-2026-8D8689 (FINISHED): 1 traza(s); spans de agentes ['agente_evaluador_ofertas', 'agente_revisor_final']
+  · MLflow run grafo_dictamen-EXP-2026-8D8689 (FINISHED): 1 traza(s); spans de agentes ['agente_evaluador_ofertas']
+  · MLflow run grafo_especificacion-EXP-2026-8D8689 (FINISHED): 1 traza(s); spans de agentes ['agente_auditor_compras', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final']
   ✅ Trazas de ambos grafos registradas en MLflow (experimento compras-ti-agentes) — ['grafo_dictamen', 'grafo_especificacion']
 
 ## Resultado: ✅ AUDITORÍA APROBADA

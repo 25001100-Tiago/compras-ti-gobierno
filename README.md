@@ -14,7 +14,7 @@ con trazabilidad SHA-256 encadenada y firma obligatoria del Director de TI.
 | 2 | Extractor PDF/DOCX (docling → PyMuPDF/python-docx), exportador `.docx` oficial, servidor MCP con 4 herramientas |
 | 3 | Grafos LangGraph con 9 roles (OpenRouter), eventos Kafka, trazas MLflow, Salida de Escape |
 | 4 | API Django Ninja (carga, SSE, firma del Director, descargas) y frontend React de 3 pantallas |
-| 5 | Suite de evaluación de 12 casos en MLflow, métricas de éxito y auditoría e2e del stack |
+| 5 | Suite de evaluación de 24 casos en MLflow, métricas de éxito y auditoría e2e del stack |
 
 ## Inicio rápido
 
@@ -71,21 +71,27 @@ y **Bandeja de Revisión y Firma del Director de TI**.
 ## Evaluación de calidad y auditoría (Fase 5)
 
 ```bash
-# Suite de 12 casos (marcas ocultas, códigos de insumo capciosos, ofertas exactas/superiores/incumplidas).
+# Suite de 24 casos: 12 especificaciones (marcas ocultas, códigos de insumo capciosos) y 12 ofertas
+# (exactas, superiores, incumplidas y casos que deben activar la Salida de Escape).
 # Registra la corrida en MLflow (experimento "compras-ti-evaluacion") y escribe docs/evidencia/metricas_exito.md
 docker compose run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e MCP_URL=http://mcp-server:8765/mcp \
-    backend python scripts/evaluar_calidad_mlflow.py [--llm auto|openrouter|simulado]
+    -e MLFLOW_HOST_PORT=5010 backend python scripts/evaluar_calidad_mlflow.py --llm openrouter   # o simulado
 
-# Autoinspección e2e desde el host (solo Python estándar): servicios healthy, flujo de Especificación y
-# de Dictamen de principio a fin por la API, eventos en Kafka y trazas en MLflow.
-python3 scripts/auditoria_e2e.py --salida docs/evidencia/auditoria_e2e.txt
+# Autoinspección e2e desde el host (solo Python estándar): servicios healthy, flujos de Especificación y
+# Dictamen de principio a fin por la API, modelos registrados en la bitácora, Kafka y MLflow.
+python3 scripts/auditoria_e2e.py --llm openrouter --salida docs/evidencia/auditoria_e2e.txt
+
+# Pruebas reales contra OpenRouter (consumen créditos; se omiten en la suite normal)
+./scripts/run_tests.sh -m openrouter
 ```
 
-| Métrica de éxito | Línea base | Objetivo | Último resultado (`docs/evidencia/metricas_exito.md`) |
+| Métrica de éxito | Línea base | Objetivo | Último resultado (`docs/evidencia/metricas_exito.md`, modo simulado) |
 |---|---|---|---|
-| a) Errores en dictámenes técnicos | 2 de cada 10 | ≤ 0.5 de cada 10 | 0 de cada 10 (6 dictámenes) |
-| b) Exactitud de códigos de insumo | — | ≥ 95 % | 100 % (6/6) |
-| c) Tiempo efectivo por expediente | — | medición | media ≈ 0.9 s, p95 ≈ 1.2 s (sin latencia de LLM) |
+| a) Errores en dictámenes técnicos | 2 de cada 10 | ≤ 0.5 de cada 10 | 0 de cada 10 (12 dictámenes; límite superior 95 %: 2.2 de cada 10) |
+| b) Exactitud de códigos de insumo | — | ≥ 95 % | 100 % (12/12) |
+| c) Tiempo y costo por expediente | — | medición | ≈ 0.9 s sin LLM; tokens/USD reales pendientes de saldo en OpenRouter |
+
+> Para *demostrar* estadísticamente ≤ 0.5 de cada 10 (95 %) se requieren ≥ 59 dictámenes sin error (DECISIONES D-18).
 
 > **Importante:** sin `OPENROUTER_API_KEY` la evaluación y la auditoría usan el modo `simulado` (agentes
 > deterministas, `backend/agentes/simulado.py`): herramientas MCP, controles, bitácora, Kafka y MLflow son
@@ -98,7 +104,7 @@ python3 scripts/auditoria_e2e.py --salida docs/evidencia/auditoria_e2e.txt
 ```bash
 ./scripts/run_tests.sh                 # PostgreSQL real dentro de Docker (suite completa)
 DJANGO_DB_ENGINE=sqlite pytest         # modo rápido sin Docker (omite pruebas exclusivas de PostgreSQL)
-./scripts/run_tests.sh -m openrouter   # pruebas reales contra OpenRouter (se omiten sin API key)
+./scripts/run_tests.sh -m openrouter   # pruebas reales contra OpenRouter (solo bajo demanda: consumen créditos)
 ```
 
 > Los códigos de insumo y renglones de la semilla son ilustrativos; validarlos contra el Catálogo de

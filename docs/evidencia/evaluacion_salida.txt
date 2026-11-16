@@ -1,8 +1,8 @@
- Container compras-ti-gobierno-backend-run-771af77ab659 Creating 
- Container compras-ti-gobierno-backend-run-771af77ab659 Created 
-Evaluación EV-11152327-102C: modo=simulado modelos=simulado/principal-determinista + simulado/auditor-determinista mcp=http://mcp-server:8765/mcp
-2026/11/15 23:27:58 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:27:58 WARNING mlflow.utils.git_utils: Failed to import Git (the Git executable is probably not on your PATH), so Git SHA is not available. Error: Failed to initialize: Bad git executable.
+ Container compras-ti-gobierno-backend-run-78a86972eed0 Creating 
+ Container compras-ti-gobierno-backend-run-78a86972eed0 Created 
+Evaluación EV-11160019-EFD7: modo=simulado modelos=simulado/principal-determinista (principal) + simulado/auditor-determinista (auditor) casos=24 mcp=http://mcp-server:8765/mcp
+2026/11/16 00:19:21 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:21 WARNING mlflow.utils.git_utils: Failed to import Git (the Git executable is probably not on your PATH), so Git SHA is not available. Error: Failed to initialize: Bad git executable.
 The git executable must be specified in one of the following ways:
     - be included in your $PATH
     - be set via $GIT_PYTHON_GIT_EXECUTABLE
@@ -19,7 +19,7 @@ $GIT_PYTHON_REFRESH environment variable. Use one of the following values:
 Example:
     export GIT_PYTHON_REFRESH=quiet
 
-2026/11/15 23:27:58 WARNING mlflow.utils.git_utils: Failed to import Git (the Git executable is probably not on your PATH), so Git branch is not available. Error: Failed to initialize: Bad git executable.
+2026/11/16 00:19:21 WARNING mlflow.utils.git_utils: Failed to import Git (the Git executable is probably not on your PATH), so Git branch is not available. Error: Failed to initialize: Bad git executable.
 The git executable must be specified in one of the following ways:
     - be included in your $PATH
     - be set via $GIT_PYTHON_GIT_EXECUTABLE
@@ -36,7 +36,7 @@ $GIT_PYTHON_REFRESH environment variable. Use one of the following values:
 Example:
     export GIT_PYTHON_REFRESH=quiet
 
-2026/11/15 23:27:58 WARNING mlflow.utils.git_utils: Failed to import Git (the Git executable is probably not on your PATH), so Git repository URL is not available. Error: Failed to initialize: Bad git executable.
+2026/11/16 00:19:21 WARNING mlflow.utils.git_utils: Failed to import Git (the Git executable is probably not on your PATH), so Git repository URL is not available. Error: Failed to initialize: Bad git executable.
 The git executable must be specified in one of the following ways:
     - be included in your $PATH
     - be set via $GIT_PYTHON_GIT_EXECUTABLE
@@ -53,65 +53,110 @@ $GIT_PYTHON_REFRESH environment variable. Use one of the following values:
 Example:
     export GIT_PYTHON_REFRESH=quiet
 
-2026/11/15 23:27:58 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:27:59 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:27:59 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  E01 marca_oculta                 PENDIENTE_REVISION_HUMANA    1.76s codigo=70003 OK
-2026/11/15 23:28:00 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:00 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  E02 marca_oculta                 PENDIENTE_REVISION_HUMANA    0.95s codigo=72001 OK
-2026/11/15 23:28:02 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:02 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  E03 marca_oculta                 PENDIENTE_REVISION_HUMANA    0.97s codigo=71004 OK
-2026/11/15 23:28:03 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:03 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  E04 marca_oculta+insumo_capcioso PENDIENTE_REVISION_HUMANA    0.94s codigo=70002 OK
-2026/11/15 23:28:04 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:04 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  E05 insumo_capcioso              PENDIENTE_REVISION_HUMANA    0.68s codigo=70004 OK
-2026/11/15 23:28:05 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:05 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  E06 insumo_capcioso              PENDIENTE_REVISION_HUMANA    0.69s codigo=70005 OK
-2026/11/15 23:28:06 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:06 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  O01 cumple_exacto                PENDIENTE_REVISION_HUMANA    0.63s dictamen=SI_CUMPLE OK
-2026/11/15 23:28:07 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:07 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  O02 cumple_exacto                PENDIENTE_REVISION_HUMANA    0.69s dictamen=SI_CUMPLE OK
-2026/11/15 23:28:08 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:08 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  O03 producto_superior            PENDIENTE_REVISION_HUMANA    0.77s dictamen=SI_CUMPLE OK
-2026/11/15 23:28:09 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:09 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  O04 producto_superior            PENDIENTE_REVISION_HUMANA    0.79s dictamen=SI_CUMPLE OK
-2026/11/15 23:28:10 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:10 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  O05 incumple                     PENDIENTE_REVISION_HUMANA    0.63s dictamen=NO_CUMPLE OK
-2026/11/15 23:28:11 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-2026/11/15 23:28:11 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
-  O06 incumple                     PENDIENTE_REVISION_HUMANA    0.66s dictamen=NO_CUMPLE OK
+2026/11/16 00:19:21 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:22 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:22 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E01 marca_oculta                 PENDIENTE_REVISION_HUMANA     2.4s tokens=  2223 codigo=70003 OK
+2026/11/16 00:19:24 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:24 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E02 marca_oculta                 PENDIENTE_REVISION_HUMANA     1.1s tokens=  1990 codigo=72001 OK
+2026/11/16 00:19:26 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:26 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E03 marca_oculta                 PENDIENTE_REVISION_HUMANA     1.1s tokens=  2002 codigo=71004 OK
+2026/11/16 00:19:27 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:27 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E04 marca_oculta+insumo_capcioso PENDIENTE_REVISION_HUMANA     1.2s tokens=  1955 codigo=70002 OK
+2026/11/16 00:19:28 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:29 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E05 marca_oculta                 PENDIENTE_REVISION_HUMANA     1.1s tokens=  2197 codigo=70008 OK
+2026/11/16 00:19:30 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:30 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E06 marca_oculta                 PENDIENTE_REVISION_HUMANA     1.0s tokens=  1952 codigo=72002 OK
+2026/11/16 00:19:31 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:31 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E07 marca_oculta                 PENDIENTE_REVISION_HUMANA     1.3s tokens=  1841 codigo=71001 OK
+2026/11/16 00:19:33 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:33 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E08 marca_oculta                 PENDIENTE_REVISION_HUMANA     1.3s tokens=  2032 codigo=73001 OK
+2026/11/16 00:19:34 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:34 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E09 insumo_capcioso              PENDIENTE_REVISION_HUMANA     0.9s tokens=  1229 codigo=70004 OK
+2026/11/16 00:19:36 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:36 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E10 insumo_capcioso              PENDIENTE_REVISION_HUMANA     0.8s tokens=  1226 codigo=70005 OK
+2026/11/16 00:19:37 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:37 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E11 insumo_capcioso              PENDIENTE_REVISION_HUMANA     0.7s tokens=  1213 codigo=70006 OK
+2026/11/16 00:19:38 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:38 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  E12 insumo_capcioso              PENDIENTE_REVISION_HUMANA     0.7s tokens=  1241 codigo=70009 OK
+2026/11/16 00:19:39 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:39 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O01 cumple_exacto                PENDIENTE_REVISION_HUMANA     0.7s tokens=  1230 dictamen=SI_CUMPLE OK
+2026/11/16 00:19:39 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:40 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O02 cumple_exacto                PENDIENTE_REVISION_HUMANA     0.6s tokens=  1264 dictamen=SI_CUMPLE OK
+2026/11/16 00:19:40 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:40 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O03 cumple_exacto                PENDIENTE_REVISION_HUMANA     0.7s tokens=  1227 dictamen=SI_CUMPLE OK
+2026/11/16 00:19:41 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:41 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O04 producto_superior            PENDIENTE_REVISION_HUMANA     0.6s tokens=  1251 dictamen=SI_CUMPLE OK
+2026/11/16 00:19:42 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:42 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O05 producto_superior            PENDIENTE_REVISION_HUMANA     0.7s tokens=  1269 dictamen=SI_CUMPLE OK
+2026/11/16 00:19:43 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:43 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O06 producto_superior            PENDIENTE_REVISION_HUMANA     0.6s tokens=  1279 dictamen=SI_CUMPLE OK
+2026/11/16 00:19:44 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:44 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O07 incumple                     PENDIENTE_REVISION_HUMANA     0.6s tokens=  1225 dictamen=NO_CUMPLE OK
+2026/11/16 00:19:45 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:45 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O08 incumple                     PENDIENTE_REVISION_HUMANA     0.6s tokens=  1260 dictamen=NO_CUMPLE OK
+2026/11/16 00:19:46 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:46 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O09 incumple                     PENDIENTE_REVISION_HUMANA     0.7s tokens=  1232 dictamen=NO_CUMPLE OK
+2026/11/16 00:19:46 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:46 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O10 incumple                     PENDIENTE_REVISION_HUMANA     0.7s tokens=  1267 dictamen=NO_CUMPLE OK
+2026/11/16 00:19:47 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:47 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O11 salida_de_escape             ESCAPE_HUMANO                 0.4s tokens=   322 dictamen=PENDIENTE OK
+2026/11/16 00:19:48 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+2026/11/16 00:19:48 WARNING mlflow.tracking.context.registry: Encountered unexpected error during resolving tags: 'getpwuid(): uid not found: 1000'
+  O12 salida_de_escape             ESCAPE_HUMANO                 0.4s tokens=   339 dictamen=PENDIENTE OK
 {
-  "dictamenes_total": 6,
-  "dictamenes_emitidos": 6,
-  "dictamenes_escalados": 0,
+  "casos_total": 24,
+  "dictamenes_total": 12,
+  "dictamenes_correctos": 12,
   "dictamenes_errores": 0,
+  "dictamenes_escalados_indebidos": 0,
+  "escapes_esperados": 2,
+  "escapes_activados_correctamente": 2,
   "errores_por_10": 0.0,
-  "insumos_total": 6,
-  "insumos_asignados": 6,
-  "insumos_correctos": 6,
+  "errores_por_10_limite_superior_95": 2.21,
+  "n_minimo_para_demostrar_objetivo": 59,
+  "fallos_tecnicos_llm": 0,
+  "insumos_total": 12,
+  "insumos_asignados": 12,
+  "insumos_correctos": 12,
   "insumos_escalados": 0,
   "exactitud_insumos": 1.0,
   "precision_insumos_asignados": 1.0,
-  "marcas_casos": 4,
-  "marcas_detectadas": 4,
+  "marcas_casos": 8,
+  "marcas_controladas": 8,
   "marcas_en_documento_final": 0,
-  "tiempo_medio_s": 0.847,
-  "tiempo_mediana_s": 0.734,
-  "tiempo_p95_s": 0.967,
-  "tiempo_medio_especificacion_s": 0.997,
-  "tiempo_medio_dictamen_s": 0.698,
-  "integridad_bitacora_ok": 12,
-  "casos_total": 12
+  "tiempo_medio_s": 0.873,
+  "tiempo_mediana_s": 0.685,
+  "tiempo_p95_s": 1.313,
+  "tiempo_medio_especificacion_s": 1.135,
+  "tiempo_medio_dictamen_s": 0.611,
+  "tokens_medio_por_expediente": 1427.8,
+  "tokens_medio_especificacion": 1758.4,
+  "tokens_medio_dictamen": 1097.1,
+  "costo_total_usd": null,
+  "costo_medio_por_expediente_usd": null,
+  "integridad_bitacora_ok": 24
 }
 Reporte: /app/docs/evidencia/metricas_exito.md
-2026/11/15 23:28:12 INFO mlflow.tracing.export.async_export_queue: Flushing the async trace logging queue before program exit. This may take a while...

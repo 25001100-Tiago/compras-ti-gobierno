@@ -1,0 +1,54 @@
+Operations to perform:
+  Apply all migrations: admin, auth, contenttypes, core, sessions
+Running migrations:
+  No migrations to apply.
+Insumos: 0 creados, 26 actualizados (total 26). Precedentes RAG: 0 creados, 8 actualizados (total 8).
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+django: version: 5.2.19, settings: config.settings (from ini)
+rootdir: /app
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.16.0, langsmith-0.14.17, django-4.14.0
+collecting ... collected 117 items / 114 deselected / 3 selected
+
+tests/test_flujo_multiagente.py::test_real_especificacion_sin_marcas FAILED [ 33%]
+tests/test_flujo_multiagente.py::test_real_producto_superior_si_cumple FAILED [ 66%]
+tests/test_flujo_multiagente.py::test_real_oferta_incompleta_escala FAILED [100%]
+
+=================================== FAILURES ===================================
+E   AssertionError: [agente_orquestador] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_orquestador: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+    assert 'Fallo del modelo' not in '[agente_orq... total limit'
+      
+      'Fallo del modelo' is contained here:
+        [agente_orquestador] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_orquestador: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+      ?                      ++++++++++++++++
+---------------------------- Captured stdout setup -----------------------------
+Insumos: 26 creados, 0 actualizados (total 26). Precedentes RAG: 8 creados, 0 actualizados (total 8).
+---------------------------- Captured stderr setup -----------------------------
+Creating test database for alias 'default'...
+/app/tests/test_flujo_multiagente.py:482: AssertionError: [agente_orquestador] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_orquestador: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+E   AssertionError: [agente_evaluador_ofertas] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_evaluador_ofertas: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+    assert 'Fallo del modelo' not in '[agente_eva... total limit'
+      
+      'Fallo del modelo' is contained here:
+        [agente_evaluador_ofertas] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_evaluador_ofertas: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+      ?                            ++++++++++++++++
+---------------------------- Captured stdout setup -----------------------------
+Insumos: 26 creados, 0 actualizados (total 26). Precedentes RAG: 8 creados, 0 actualizados (total 8).
+/app/tests/test_flujo_multiagente.py:482: AssertionError: [agente_evaluador_ofertas] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_evaluador_ofertas: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+E   AssertionError: [agente_evaluador_ofertas] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_evaluador_ofertas: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+    assert 'Fallo del modelo' not in '[agente_eva... total limit'
+      
+      'Fallo del modelo' is contained here:
+        [agente_evaluador_ofertas] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_evaluador_ofertas: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+      ?                            ++++++++++++++++
+---------------------------- Captured stdout setup -----------------------------
+Insumos: 26 creados, 0 actualizados (total 26). Precedentes RAG: 8 creados, 0 actualizados (total 8).
+/app/tests/test_flujo_multiagente.py:482: AssertionError: [agente_evaluador_ofertas] Fallo del modelo anthropic/claude-sonnet-5.5 en agente_evaluador_ofertas: This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 3998. To increase, visit https://openrouter.ai/workspaces/default/keys/<id> and adjust the key's total limit
+=========================== short test summary info ============================
+FAILED tests/test_flujo_multiagente.py::test_real_especificacion_sin_marcas
+FAILED tests/test_flujo_multiagente.py::test_real_producto_superior_si_cumple
+FAILED tests/test_flujo_multiagente.py::test_real_oferta_incompleta_escala - ...
+====================== 3 failed, 114 deselected in 4.13s =======================
+

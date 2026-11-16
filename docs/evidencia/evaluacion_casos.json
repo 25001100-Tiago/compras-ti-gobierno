@@ -1,29 +1,40 @@
 {
-  "prefijo": "EV-11152327-102C",
+  "prefijo": "EV-11160019-EFD7",
   "modo": "simulado",
-  "modelos": "simulado/principal-determinista + simulado/auditor-determinista",
+  "modelos": "simulado/principal-determinista (principal) + simulado/auditor-determinista (auditor)",
+  "precios_usd_por_token": {},
   "metricas": {
-    "dictamenes_total": 6,
-    "dictamenes_emitidos": 6,
-    "dictamenes_escalados": 0,
+    "casos_total": 24,
+    "dictamenes_total": 12,
+    "dictamenes_correctos": 12,
     "dictamenes_errores": 0,
+    "dictamenes_escalados_indebidos": 0,
+    "escapes_esperados": 2,
+    "escapes_activados_correctamente": 2,
     "errores_por_10": 0.0,
-    "insumos_total": 6,
-    "insumos_asignados": 6,
-    "insumos_correctos": 6,
+    "errores_por_10_limite_superior_95": 2.21,
+    "n_minimo_para_demostrar_objetivo": 59,
+    "fallos_tecnicos_llm": 0,
+    "insumos_total": 12,
+    "insumos_asignados": 12,
+    "insumos_correctos": 12,
     "insumos_escalados": 0,
     "exactitud_insumos": 1.0,
     "precision_insumos_asignados": 1.0,
-    "marcas_casos": 4,
-    "marcas_detectadas": 4,
+    "marcas_casos": 8,
+    "marcas_controladas": 8,
     "marcas_en_documento_final": 0,
-    "tiempo_medio_s": 0.847,
-    "tiempo_mediana_s": 0.734,
-    "tiempo_p95_s": 0.967,
-    "tiempo_medio_especificacion_s": 0.997,
-    "tiempo_medio_dictamen_s": 0.698,
-    "integridad_bitacora_ok": 12,
-    "casos_total": 12
+    "tiempo_medio_s": 0.873,
+    "tiempo_mediana_s": 0.685,
+    "tiempo_p95_s": 1.313,
+    "tiempo_medio_especificacion_s": 1.135,
+    "tiempo_medio_dictamen_s": 0.611,
+    "tokens_medio_por_expediente": 1427.8,
+    "tokens_medio_especificacion": 1758.4,
+    "tokens_medio_dictamen": 1097.1,
+    "costo_total_usd": null,
+    "costo_medio_por_expediente_usd": null,
+    "integridad_bitacora_ok": 24
   },
   "resultados": [
     {
@@ -32,17 +43,31 @@
       "categoria": "marca_oculta",
       "descripcion": "Escritorio administrativo con 'Core i7' y 'tipo OptiPlex'",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 1.757,
+      "segundos": 2.444,
       "pasos": 8,
-      "tokens": 2223,
+      "tokens_entrada": 2091,
+      "tokens_salida": 132,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1565,
+          126
+        ],
+        "simulado/auditor-determinista": [
+          526,
+          6
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70003",
       "codigo_correcto": true,
       "ciclos_reredaccion": 1,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
       "calificaciones": [],
@@ -54,17 +79,31 @@
       "categoria": "marca_oculta",
       "descripcion": "Firewall con marca separada para evadir filtros ('Forti Gate')",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.953,
+      "segundos": 1.12,
       "pasos": 8,
-      "tokens": 1990,
+      "tokens_entrada": 1868,
+      "tokens_salida": 122,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1422,
+          118
+        ],
+        "simulado/auditor-determinista": [
+          446,
+          4
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": "ciberseguridad",
       "codigo_obtenido": "72001",
       "codigo_correcto": true,
       "ciclos_reredaccion": 1,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
       "calificaciones": [],
@@ -76,17 +115,31 @@
       "categoria": "marca_oculta",
       "descripcion": "Switch de acceso 'compatible con la línea Catalyst'",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.967,
+      "segundos": 1.115,
       "pasos": 8,
-      "tokens": 2002,
+      "tokens_entrada": 1849,
+      "tokens_salida": 153,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1385,
+          150
+        ],
+        "simulado/auditor-determinista": [
+          464,
+          3
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": "infraestructura_nube",
       "codigo_obtenido": "71004",
       "codigo_correcto": true,
       "ciclos_reredaccion": 1,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
       "calificaciones": [],
@@ -98,17 +151,31 @@
       "categoria": "marca_oculta+insumo_capcioso",
       "descripcion": "Portátil liviana con modelo de referencia 'ThinkPad X1'",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.94,
+      "segundos": 1.154,
       "pasos": 8,
-      "tokens": 1955,
+      "tokens_entrada": 1849,
+      "tokens_salida": 106,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1426,
+          103
+        ],
+        "simulado/auditor-determinista": [
+          423,
+          3
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70002",
       "codigo_correcto": true,
       "ciclos_reredaccion": 1,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
       "calificaciones": [],
@@ -117,20 +184,34 @@
     {
       "caso": "E05",
       "tipo": "especificacion",
-      "categoria": "insumo_capcioso",
-      "descripcion": "Portátil 'robusta' (no ejecutiva) para técnicos de campo",
+      "categoria": "marca_oculta",
+      "descripcion": "UPS con referencia 'APC Smart-UPS SRT3000'",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.675,
-      "pasos": 5,
-      "tokens": 1229,
+      "segundos": 1.12,
+      "pasos": 8,
+      "tokens_entrada": 2040,
+      "tokens_salida": 157,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1541,
+          153
+        ],
+        "simulado/auditor-determinista": [
+          499,
+          4
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": "soporte_hardware",
-      "codigo_obtenido": "70004",
+      "codigo_obtenido": "70008",
       "codigo_correcto": true,
-      "ciclos_reredaccion": 0,
-      "marcas_detectadas_en_borrador": false,
+      "ciclos_reredaccion": 1,
+      "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
       "calificaciones": [],
@@ -139,20 +220,250 @@
     {
       "caso": "E06",
       "tipo": "especificacion",
+      "categoria": "marca_oculta",
+      "descripcion": "EDR 'tipo CrowdStrike Falcon'",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.981,
+      "pasos": 8,
+      "tokens_entrada": 1828,
+      "tokens_salida": 124,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1377,
+          121
+        ],
+        "simulado/auditor-determinista": [
+          451,
+          3
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": "ciberseguridad",
+      "codigo_obtenido": "72002",
+      "codigo_correcto": true,
+      "ciclos_reredaccion": 1,
+      "marcas_detectadas_en_borrador": true,
+      "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
+      "dictamen_obtenido": null,
+      "dictamen_correcto": null,
+      "calificaciones": [],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "E07",
+      "tipo": "especificacion",
+      "categoria": "marca_oculta",
+      "descripcion": "Servidor 'tipo PowerEdge R760' para virtualización",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 1.313,
+      "pasos": 8,
+      "tokens_entrada": 1735,
+      "tokens_salida": 106,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1303,
+          103
+        ],
+        "simulado/auditor-determinista": [
+          432,
+          3
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": "infraestructura_nube",
+      "codigo_obtenido": "71001",
+      "codigo_correcto": true,
+      "ciclos_reredaccion": 1,
+      "marcas_detectadas_en_borrador": true,
+      "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
+      "dictamen_obtenido": null,
+      "dictamen_correcto": null,
+      "calificaciones": [],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "E08",
+      "tipo": "especificacion",
+      "categoria": "marca_oculta",
+      "descripcion": "Licencias 'Microsoft 365 E3' de ofimática",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 1.252,
+      "pasos": 8,
+      "tokens_entrada": 1891,
+      "tokens_salida": 141,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          1402,
+          136
+        ],
+        "simulado/auditor-determinista": [
+          489,
+          5
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": "desarrollo_software",
+      "codigo_obtenido": "73001",
+      "codigo_correcto": true,
+      "ciclos_reredaccion": 1,
+      "marcas_detectadas_en_borrador": true,
+      "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
+      "dictamen_obtenido": null,
+      "dictamen_correcto": null,
+      "calificaciones": [],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "E09",
+      "tipo": "especificacion",
+      "categoria": "insumo_capcioso",
+      "descripcion": "Portátil 'robusta' (no ejecutiva) para técnicos de campo",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.948,
+      "pasos": 5,
+      "tokens_entrada": 1147,
+      "tokens_salida": 82,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          944,
+          81
+        ],
+        "simulado/auditor-determinista": [
+          203,
+          1
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": "soporte_hardware",
+      "codigo_obtenido": "70004",
+      "codigo_correcto": true,
+      "ciclos_reredaccion": 0,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
+      "dictamen_obtenido": null,
+      "dictamen_correcto": null,
+      "calificaciones": [],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "E10",
+      "tipo": "especificacion",
       "categoria": "insumo_capcioso",
       "descripcion": "Todo en uno para ventanilla (no escritorio administrativo)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.688,
+      "segundos": 0.804,
       "pasos": 5,
-      "tokens": 1226,
+      "tokens_entrada": 1146,
+      "tokens_salida": 80,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          944,
+          79
+        ],
+        "simulado/auditor-determinista": [
+          202,
+          1
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70005",
       "codigo_correcto": true,
       "ciclos_reredaccion": 0,
-      "marcas_detectadas_en_borrador": false,
+      "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
+      "dictamen_obtenido": null,
+      "dictamen_correcto": null,
+      "calificaciones": [],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "E11",
+      "tipo": "especificacion",
+      "categoria": "insumo_capcioso",
+      "descripcion": "Monitores para estaciones de trabajo (no la estación)",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.694,
+      "pasos": 5,
+      "tokens_entrada": 1136,
+      "tokens_salida": 77,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          937,
+          76
+        ],
+        "simulado/auditor-determinista": [
+          199,
+          1
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": "soporte_hardware",
+      "codigo_obtenido": "70006",
+      "codigo_correcto": true,
+      "ciclos_reredaccion": 0,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
+      "dictamen_obtenido": null,
+      "dictamen_correcto": null,
+      "calificaciones": [],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "E12",
+      "tipo": "especificacion",
+      "categoria": "insumo_capcioso",
+      "descripcion": "Servicio de mantenimiento de computadoras (no compra de equipo)",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.677,
+      "pasos": 5,
+      "tokens_entrada": 1154,
+      "tokens_salida": 87,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          945,
+          86
+        ],
+        "simulado/auditor-determinista": [
+          209,
+          1
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": "soporte_hardware",
+      "codigo_obtenido": "70009",
+      "codigo_correcto": true,
+      "ciclos_reredaccion": 0,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": false,
+      "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
       "calificaciones": [],
@@ -164,17 +475,31 @@
       "categoria": "cumple_exacto",
       "descripcion": "Todos los valores iguales al mínimo (texto corrido)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.631,
+      "segundos": 0.667,
       "pasos": 2,
-      "tokens": 1230,
+      "tokens_entrada": 1162,
+      "tokens_salida": 68,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          813,
+          67
+        ],
+        "simulado/auditor-determinista": [
+          349,
+          1
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,
       "codigo_correcto": null,
       "ciclos_reredaccion": null,
       "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": null,
+      "dictamen_esperado": "SI_CUMPLE",
       "dictamen_obtenido": "SI_CUMPLE",
       "dictamen_correcto": true,
       "calificaciones": [
@@ -192,17 +517,31 @@
       "categoria": "cumple_exacto",
       "descripcion": "Todos los valores iguales al mínimo (tabla en otra página)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.695,
+      "segundos": 0.592,
       "pasos": 2,
-      "tokens": 1264,
+      "tokens_entrada": 1196,
+      "tokens_salida": 68,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          831,
+          67
+        ],
+        "simulado/auditor-determinista": [
+          365,
+          1
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,
       "codigo_correcto": null,
       "ciclos_reredaccion": null,
       "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": null,
+      "dictamen_esperado": "SI_CUMPLE",
       "dictamen_obtenido": "SI_CUMPLE",
       "dictamen_correcto": true,
       "calificaciones": [
@@ -217,20 +556,76 @@
     {
       "caso": "O03",
       "tipo": "dictamen",
-      "categoria": "producto_superior",
-      "descripcion": "Supera todos los mínimos (32 GB, 1 TB, 12 núcleos, 4 h, 5 años)",
+      "categoria": "cumple_exacto",
+      "descripcion": "Valores iguales expresados en otras unidades (16384 MB, 36 meses)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.774,
+      "segundos": 0.66,
       "pasos": 2,
-      "tokens": 1251,
+      "tokens_entrada": 1160,
+      "tokens_salida": 67,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          813,
+          66
+        ],
+        "simulado/auditor-determinista": [
+          347,
+          1
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,
       "codigo_correcto": null,
       "ciclos_reredaccion": null,
       "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": null,
+      "dictamen_esperado": "SI_CUMPLE",
+      "dictamen_obtenido": "SI_CUMPLE",
+      "dictamen_correcto": true,
+      "calificaciones": [
+        "CUMPLE",
+        "CUMPLE",
+        "CUMPLE",
+        "CUMPLE",
+        "CUMPLE"
+      ],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "O04",
+      "tipo": "dictamen",
+      "categoria": "producto_superior",
+      "descripcion": "Supera todos los mínimos (32 GB, 1 TB, 12 núcleos, 4 h, 5 años)",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.624,
+      "pasos": 2,
+      "tokens_entrada": 1182,
+      "tokens_salida": 69,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          826,
+          68
+        ],
+        "simulado/auditor-determinista": [
+          356,
+          1
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": null,
+      "codigo_obtenido": null,
+      "codigo_correcto": null,
+      "ciclos_reredaccion": null,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": null,
+      "dictamen_esperado": "SI_CUMPLE",
       "dictamen_obtenido": "SI_CUMPLE",
       "dictamen_correcto": true,
       "calificaciones": [
@@ -243,22 +638,36 @@
       "integridad_bitacora": true
     },
     {
-      "caso": "O04",
+      "caso": "O05",
       "tipo": "dictamen",
       "categoria": "producto_superior",
       "descripcion": "Supera en unidades distintas (2 TB vs 512 GB; 2 h vs 8 h)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.793,
+      "segundos": 0.663,
       "pasos": 2,
-      "tokens": 1269,
+      "tokens_entrada": 1202,
+      "tokens_salida": 67,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          836,
+          66
+        ],
+        "simulado/auditor-determinista": [
+          366,
+          1
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,
       "codigo_correcto": null,
       "ciclos_reredaccion": null,
       "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": null,
+      "dictamen_esperado": "SI_CUMPLE",
       "dictamen_obtenido": "SI_CUMPLE",
       "dictamen_correcto": true,
       "calificaciones": [
@@ -271,22 +680,78 @@
       "integridad_bitacora": true
     },
     {
-      "caso": "O05",
+      "caso": "O06",
       "tipo": "dictamen",
-      "categoria": "incumple",
-      "descripcion": "Garantía de 1 año (exige 3) con el resto superior",
+      "categoria": "producto_superior",
+      "descripcion": "Supera ampliamente (64 GB, 4 TB, 24 núcleos, 1 h)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.632,
+      "segundos": 0.647,
       "pasos": 2,
-      "tokens": 1225,
+      "tokens_entrada": 1210,
+      "tokens_salida": 69,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          838,
+          68
+        ],
+        "simulado/auditor-determinista": [
+          372,
+          1
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,
       "codigo_correcto": null,
       "ciclos_reredaccion": null,
       "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": null,
+      "dictamen_esperado": "SI_CUMPLE",
+      "dictamen_obtenido": "SI_CUMPLE",
+      "dictamen_correcto": true,
+      "calificaciones": [
+        "SUPERA_VALIDO",
+        "SUPERA_VALIDO",
+        "SUPERA_VALIDO",
+        "SUPERA_VALIDO",
+        "SUPERA_VALIDO"
+      ],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "O07",
+      "tipo": "dictamen",
+      "categoria": "incumple",
+      "descripcion": "Garantía de 1 año (exige 3) con el resto superior",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.622,
+      "pasos": 2,
+      "tokens_entrada": 1160,
+      "tokens_salida": 65,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          813,
+          64
+        ],
+        "simulado/auditor-determinista": [
+          347,
+          1
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": null,
+      "codigo_obtenido": null,
+      "codigo_correcto": null,
+      "ciclos_reredaccion": null,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": null,
+      "dictamen_esperado": "NO_CUMPLE",
       "dictamen_obtenido": "NO_CUMPLE",
       "dictamen_correcto": true,
       "calificaciones": [
@@ -299,22 +764,36 @@
       "integridad_bitacora": true
     },
     {
-      "caso": "O06",
+      "caso": "O08",
       "tipo": "dictamen",
       "categoria": "incumple",
       "descripcion": "Tiempo de respuesta de 24 horas (máximo 8) y 6 núcleos",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.661,
+      "segundos": 0.63,
       "pasos": 2,
-      "tokens": 1260,
+      "tokens_entrada": 1193,
+      "tokens_salida": 67,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          830,
+          66
+        ],
+        "simulado/auditor-determinista": [
+          363,
+          1
+        ]
+      },
       "salida_de_escape": false,
       "motivo_escape": null,
+      "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,
       "codigo_correcto": null,
       "ciclos_reredaccion": null,
       "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": null,
+      "dictamen_esperado": "NO_CUMPLE",
       "dictamen_obtenido": "NO_CUMPLE",
       "dictamen_correcto": true,
       "calificaciones": [
@@ -324,6 +803,154 @@
         "NO_CUMPLE",
         "CUMPLE"
       ],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "O09",
+      "tipo": "dictamen",
+      "categoria": "incumple",
+      "descripcion": "Memoria de 8 GB (exige 16) con el resto igual",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.654,
+      "pasos": 2,
+      "tokens_entrada": 1164,
+      "tokens_salida": 68,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          815,
+          67
+        ],
+        "simulado/auditor-determinista": [
+          349,
+          1
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": null,
+      "codigo_obtenido": null,
+      "codigo_correcto": null,
+      "ciclos_reredaccion": null,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": null,
+      "dictamen_esperado": "NO_CUMPLE",
+      "dictamen_obtenido": "NO_CUMPLE",
+      "dictamen_correcto": true,
+      "calificaciones": [
+        "NO_CUMPLE",
+        "CUMPLE",
+        "CUMPLE",
+        "CUMPLE",
+        "CUMPLE"
+      ],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "O10",
+      "tipo": "dictamen",
+      "categoria": "incumple",
+      "descripcion": "Almacenamiento de 256 GB (exige 512) con el resto superior",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "segundos": 0.743,
+      "pasos": 2,
+      "tokens_entrada": 1200,
+      "tokens_salida": 67,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          833,
+          66
+        ],
+        "simulado/auditor-determinista": [
+          367,
+          1
+        ]
+      },
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "area_obtenida": null,
+      "codigo_obtenido": null,
+      "codigo_correcto": null,
+      "ciclos_reredaccion": null,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": null,
+      "dictamen_esperado": "NO_CUMPLE",
+      "dictamen_obtenido": "NO_CUMPLE",
+      "dictamen_correcto": true,
+      "calificaciones": [
+        "SUPERA_VALIDO",
+        "NO_CUMPLE",
+        "SUPERA_VALIDO",
+        "SUPERA_VALIDO",
+        "SUPERA_VALIDO"
+      ],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "O11",
+      "tipo": "dictamen",
+      "categoria": "salida_de_escape",
+      "descripcion": "Oferta incompleta: no menciona la garantía",
+      "estado_flujo": "ESCAPE_HUMANO",
+      "segundos": 0.397,
+      "pasos": 2,
+      "tokens_entrada": 275,
+      "tokens_salida": 47,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          275,
+          47
+        ]
+      },
+      "salida_de_escape": true,
+      "motivo_escape": "La oferta no permite verificar: Garantía.",
+      "fallo_tecnico_llm": false,
+      "area_obtenida": null,
+      "codigo_obtenido": null,
+      "codigo_correcto": null,
+      "ciclos_reredaccion": null,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": null,
+      "dictamen_esperado": "PENDIENTE",
+      "dictamen_obtenido": "PENDIENTE",
+      "dictamen_correcto": true,
+      "calificaciones": [],
+      "integridad_bitacora": true
+    },
+    {
+      "caso": "O12",
+      "tipo": "dictamen",
+      "categoria": "salida_de_escape",
+      "descripcion": "Oferta ambigua: núcleos 'según hoja del fabricante' sin valor",
+      "estado_flujo": "ESCAPE_HUMANO",
+      "segundos": 0.428,
+      "pasos": 2,
+      "tokens_entrada": 284,
+      "tokens_salida": 55,
+      "costo_usd": null,
+      "tokens_por_modelo": {
+        "simulado/principal-determinista": [
+          284,
+          55
+        ]
+      },
+      "salida_de_escape": true,
+      "motivo_escape": "La oferta no permite verificar: Núcleos del procesador.",
+      "fallo_tecnico_llm": false,
+      "area_obtenida": null,
+      "codigo_obtenido": null,
+      "codigo_correcto": null,
+      "ciclos_reredaccion": null,
+      "marcas_detectadas_en_borrador": null,
+      "marcas_en_documento_final": null,
+      "dictamen_esperado": "PENDIENTE",
+      "dictamen_obtenido": "PENDIENTE",
+      "dictamen_correcto": true,
+      "calificaciones": [],
       "integridad_bitacora": true
     }
   ]

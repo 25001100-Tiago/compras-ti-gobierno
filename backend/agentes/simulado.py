@@ -29,7 +29,7 @@ _PALABRAS_AREA = {
     "desarrollo_software": ["desarrollo", "software", "licencia", "ofimatica", "sistema operativo", "contenedor",
                             "kubernetes", "aplicacion", "correo"],
     "soporte_hardware": ["computadora", "portatil", "laptop", "escritorio", "monitor", "impresora", "ups",
-                         "estacion de trabajo", "todo en uno", "mantenimiento", "teclado"],
+                         "estacion", "todo en uno", "mantenimiento", "teclado", "pulgadas"],
 }
 
 # Conocimiento "experto" para traducir líneas de producto a características neutrales.
@@ -42,7 +42,10 @@ _EQUIVALENCIAS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"microsoft\s*365(?:\s+[ef]\d)?", re.I), "suite ofimática en la nube con correo y almacenamiento"),
     (re.compile(r"(?:lenovo\s+)?think[\s-]*pad(?:\s+\w*\d\w*)?(?:\s+o\s+similar)?", re.I), "portátil"),
     (re.compile(r"(?:fortinet\s+)?forti[\s-]*gate(?:\s+\w*\d\w*)?(?:\s+o\s+superior)?", re.I), "de nueva generación"),
-    (re.compile(r"(?:marca\s+)?APC\s+smart[\s-]*ups", re.I), "en línea de doble conversión"),
+    (re.compile(r"(?:tipo\s+)?(?:marca\s+)?APC\s+smart[\s-]*ups(?:\s+\w*\d\w*)?", re.I), "en línea de doble conversión"),
+    (re.compile(r"(?:tipo\s+)?(?:dell\s+)?power[\s-]*edge(?:\s+\w*\d\w*)?", re.I), "en formato rack de 2U"),
+    (re.compile(r"(?:tipo\s+)?(?:crowdstrike\s+)?falcon(?:\s+(?:pro|enterprise|insight))?", re.I),
+     "con detección y respuesta en el endpoint (EDR) gestionada desde consola en la nube"),
 ]
 
 
@@ -84,7 +87,10 @@ def _cantidad(oficio: str) -> int | None:
 
 
 def _clasificar(oficio: str) -> tuple[str | None, float]:
-    texto = _norm(oficio)
+    # Se clasifica por lo solicitado (desde "solicita…"), no por el nombre de la unidad requirente:
+    # "La Unidad de Desarrollo solicita monitores" es soporte de hardware, no desarrollo de software.
+    m = re.search(r"solicita(?:n)?\b", oficio, re.I)
+    texto = _norm(oficio[m.end():] if m else oficio)
     puntajes = {a: sum(texto.count(p) for p in _PALABRAS_AREA[a]) for a in AREAS_TECNICAS}
     mejor = max(puntajes, key=puntajes.get)
     total = sum(puntajes.values())

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -235,8 +236,25 @@ def flujo_dictamen(a: Auditoria, api: str, token: str, con_llm_real: bool, eid: 
     return str(oid)
 
 
+def etapa_modelos(a: Auditoria, api: str, eid: int, con_llm_real: bool, env: dict[str, str]) -> None:
+    a.log("\n## 4. Modelos registrados en BitacoraGobernanza")
+    _, b = http_json("GET", f"{api}/expedientes/{eid}/bitacora")
+    agentes = [p for p in b["pasos"] if p["agente_rol"].startswith("agente_") and p["modelo_llm"] != "determinista"]
+    modelos = sorted({m.strip() for p in agentes for m in p["modelo_llm"].split(",")})
+    tokens = sum(p["tokens_entrada"] + p["tokens_salida"] for p in agentes)
+    a.log(f"  · modelos: {modelos} · tokens: {tokens} · latencia total agentes: {sum(p['latencia_ms'] for p in agentes)} ms")
+    if con_llm_real:
+        esperados = {env.get("MODELO_PRINCIPAL", ""), env.get("MODELO_AUDITOR", "")} - {""}
+        a.check(not any(m.startswith(("simulado/", "mock/")) for m in modelos), "Ningún paso registrado con modelo simulado")
+        a.check(esperados <= set(modelos), "Bitácora registra los modelos reales de .env (principal y auditor)", str(sorted(esperados)))
+        a.check(tokens > 0, "Tokens reales registrados por paso")
+    else:
+        a.check(all(m.startswith("simulado/") for m in modelos), "Pasos del modo simulado identificados como 'simulado/...'")
+    a.check(b["integridad_bitacora"], "Integridad SHA-256 intacta")
+
+
 def etapa_observabilidad(a: Auditoria, codigo: str) -> None:
-    a.log("\n## 4. Kafka y MLflow")
+    a.log("\n## 5. Kafka y MLflow")
     r = compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-consumer.sh", "--bootstrap-server", "localhost:9092",
                 "--topic", "eventos-compras-ti", "--from-beginning", "--timeout-ms", "10000", timeout=120)
     eventos = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{") and codigo in l]
@@ -272,23 +290,35 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--salida", help="archivo donde guardar el informe")
     parser.add_argument("--timeout-servicios", type=int, default=300)
+    parser.add_argument("--llm", choices=["auto", "openrouter", "simulado"], default="auto",
+                        help="openrouter: el agent-worker ejecuta los grafos con los modelos reales de .env")
     args = parser.parse_args()
 
     env = leer_env()
     api = f"http://localhost:{env.get('BACKEND_HOST_PORT', '8000')}/api"
     token = env.get("DIRECTOR_TOKEN", "")
-    con_llm_real = env.get("OPENROUTER_API_KEY", "") not in PLACEHOLDERS
+    hay_key = env.get("OPENROUTER_API_KEY", "") not in PLACEHOLDERS
+    con_llm_real = args.llm == "openrouter" or (args.llm == "auto" and hay_key)
     a = Auditoria()
     a.log(f"# Auditoría e2e — {time.strftime('%Y-%m-%dT%H:%M:%S%z')}")
-    a.log(f"API {api} · LLM: {'OpenRouter (agent-worker automático)' if con_llm_real else 'simulado (sin OPENROUTER_API_KEY)'}")
+    a.log(f"API {api} · LLM: {'OpenRouter ' + env.get('MODELO_PRINCIPAL', '') + ' + ' + env.get('MODELO_AUDITOR', '') + ' (agent-worker automático)' if con_llm_real else 'simulado'}")
     if not token:
         a.check(False, "DIRECTOR_TOKEN configurado en .env")
+        return 1
+    if con_llm_real and not hay_key:
+        a.check(False, "OPENROUTER_API_KEY configurada en .env para --llm openrouter")
+        return 1
+    auto_ejecutar = os.environ.get("AGENTES_AUTO_EJECUTAR", env.get("AGENTES_AUTO_EJECUTAR", "1"))
+    if not con_llm_real and hay_key and auto_ejecutar != "0":
+        a.check(False, "--llm simulado requiere AGENTES_AUTO_EJECUTAR=0 en .env cuando hay API key "
+                       "(si no, el agent-worker también ejecutaría el grafo con OpenRouter)")
         return 1
 
     etapa_servicios(a, args.timeout_servicios)
     eid, codigo = flujo_especificacion(a, api, token, con_llm_real)
     if eid:
         flujo_dictamen(a, api, token, con_llm_real, eid)
+        etapa_modelos(a, api, eid, con_llm_real, env)
         etapa_observabilidad(a, codigo)
     a.log(f"\n## Resultado: {'✅ AUDITORÍA APROBADA' if a.fallos == 0 else f'❌ {a.fallos} comprobación(es) fallida(s)'}")
     if args.salida:

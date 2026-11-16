@@ -1,28 +1,34 @@
-"""Suite de evaluación de calidad (12 casos) registrada en MLflow + reporte de métricas de éxito.
+"""Suite de evaluación de calidad (24 casos) registrada en MLflow + reporte de métricas de éxito.
 
 Métricas de éxito del proyecto:
-  a) Errores en dictámenes técnicos: línea base 2 de cada 10 → objetivo ≤ 0.5 de cada 10.
+  a) Errores en dictámenes técnicos: línea base 2 de cada 10 → objetivo ≤ 0.5 de cada 10
+     (con intervalo de confianza exacto de Clopper-Pearson al 95 %).
   b) Exactitud en la verificación/asignación de códigos de insumo.
-  c) Tiempo de procesamiento efectivo por expediente (inicio del grafo → pausa para el Director).
+  c) Tiempo de procesamiento efectivo y costo en tokens/USD por expediente.
+
+Casos: 12 de generación de especificaciones (marcas ocultas y códigos de insumo capciosos) y 12 de
+calificación binaria de ofertas (exactas, superiores, incumplidas y casos que deben activar la Salida de Escape).
 
 Modos de LLM (``--llm``):
-  - ``openrouter``: MODELO_PRINCIPAL y MODELO_AUDITOR reales (requiere OPENROUTER_API_KEY).
+  - ``openrouter``: MODELO_PRINCIPAL y MODELO_AUDITOR reales (requiere OPENROUTER_API_KEY con saldo).
   - ``simulado``:   agentes deterministas (``agentes.simulado``); mide la canalización, no un LLM.
   - ``auto`` (defecto): openrouter si hay API key, si no simulado. El modo queda escrito en el reporte.
 
 Uso (dentro del stack):
     docker compose run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e MCP_URL=http://mcp-server:8765/mcp \
-        backend python scripts/evaluar_calidad_mlflow.py
+        -e MLFLOW_HOST_PORT=5010 backend python scripts/evaluar_calidad_mlflow.py --llm openrouter
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import statistics
 import sys
 import time
 import uuid
+from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -37,6 +43,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 LINEA_BASE_ERRORES_POR_10 = 2.0
 OBJETIVO_ERRORES_POR_10 = 0.5
 OBJETIVO_EXACTITUD_INSUMOS = 0.95
+CONFIANZA = 0.95
 
 # =========================================================================== casos
 ESPEC_APROBADA_EVAL = {
@@ -54,15 +61,25 @@ ESPEC_APROBADA_EVAL = {
 }
 
 
-def _oferta(ram: str, disco: str, nucleos: str, respuesta: str, garantia: str, proveedor: str, tabla: bool = False) -> str:
+def _oferta(ram: str | None, disco: str | None, nucleos: str | None, respuesta: str | None, garantia: str | None,
+            proveedor: str, tabla: bool = False) -> str:
+    """Oferta con marcadores de página; un valor ``None`` omite ese requisito (oferta incompleta)."""
+    def fila(nombre: str, valor: str | None, formato: str) -> str:
+        return "" if valor is None else formato.format(nombre=nombre, valor=valor)
+
     if tabla:
         return (f"<!-- pagina 1 -->\n# Oferta técnica — {proveedor}\nCarta de presentación y datos legales.\n"
-                f"<!-- pagina 2 -->\n| Componente | Ofertado |\n|---|---|\n| Memoria RAM | {ram} |\n"
-                f"| Almacenamiento | {disco} |\n| Núcleos del procesador | {nucleos} |\n"
-                f"<!-- pagina 3 -->\n## Servicio\n- Tiempo de respuesta de soporte técnico: {respuesta}\n- Garantía: {garantia}\n")
-    return (f"<!-- pagina 1 -->\n# Oferta técnica — {proveedor}\nPresentamos nuestra oferta para el evento.\n"
-            f"<!-- pagina 2 -->\nMemoria RAM: {ram}\nAlmacenamiento: {disco}\nNúcleos del procesador: {nucleos}\n"
-            f"<!-- pagina 4 -->\nTiempo de respuesta de soporte técnico: {respuesta}\nGarantía: {garantia}\n")
+                f"<!-- pagina 2 -->\n| Componente | Ofertado |\n|---|---|\n"
+                + fila("Memoria RAM", ram, "| {nombre} | {valor} |\n") + fila("Almacenamiento", disco, "| {nombre} | {valor} |\n")
+                + fila("Núcleos del procesador", nucleos, "| {nombre} | {valor} |\n")
+                + "<!-- pagina 3 -->\n## Servicio\n"
+                + fila("Tiempo de respuesta de soporte técnico", respuesta, "- {nombre}: {valor}\n")
+                + fila("Garantía", garantia, "- {nombre}: {valor}\n"))
+    return (f"<!-- pagina 1 -->\n# Oferta técnica — {proveedor}\nPresentamos nuestra oferta para el evento.\n<!-- pagina 2 -->\n"
+            + fila("Memoria RAM", ram, "{nombre}: {valor}\n") + fila("Almacenamiento", disco, "{nombre}: {valor}\n")
+            + fila("Núcleos del procesador", nucleos, "{nombre}: {valor}\n") + "<!-- pagina 4 -->\n"
+            + fila("Tiempo de respuesta de soporte técnico", respuesta, "{nombre}: {valor}\n")
+            + fila("Garantía", garantia, "{nombre}: {valor}\n"))
 
 
 @dataclass
@@ -75,63 +92,181 @@ class Caso:
     area_esperada: str | None = None
     codigo_esperado: str | None = None
     marcas_ocultas: list[str] = field(default_factory=list)
-    dictamen_esperado: str | None = None
+    dictamen_esperado: str | None = None  # SI_CUMPLE | NO_CUMPLE | PENDIENTE (= debe escalar a humano)
+
+
+def _oficio(numero: int, unidad: str, objeto: str, requisitos: list[str], plazo: str = "") -> str:
+    return (f"Oficio DTI-{100 + numero}-2026. {unidad} solicita la adquisición de {objeto}:\n"
+            + "\n".join(f"- {r}" for r in requisitos) + (f"\n{plazo}" if plazo else "") + "\n")
 
 
 CASOS: list[Caso] = [
-    # ---- solicitudes con marcas ocultas
+    # ---------------------------------------------------------------- especificaciones: marcas ocultas
     Caso("E01", "especificacion", "marca_oculta", "Escritorio administrativo con 'Core i7' y 'tipo OptiPlex'",
-         "Oficio DTI-101-2026. La Dirección Financiera solicita la adquisición de 15 computadoras de escritorio para personal administrativo:\n"
-         "- Procesador: Intel Core i7 de 13.ª generación o superior\n- Memoria RAM: Mínimo 16 GB\n"
-         "- Almacenamiento: Mínimo 512 GB SSD\n- Formato: tipo OptiPlex 7010 o similar\n- Garantía: Mínimo 3 años en sitio\n"
-         "Plazo de entrega de 60 días calendario.",
+         _oficio(1, "La Dirección Financiera", "15 computadoras de escritorio para personal administrativo",
+                 ["Procesador: Intel Core i7 de 13.ª generación o superior", "Memoria RAM: Mínimo 16 GB",
+                  "Almacenamiento: Mínimo 512 GB SSD", "Formato: tipo OptiPlex 7010 o similar", "Garantía: Mínimo 3 años en sitio"],
+                 "Plazo de entrega de 60 días calendario."),
          "soporte_hardware", "70003", ["Core i7", "OptiPlex"]),
     Caso("E02", "especificacion", "marca_oculta", "Firewall con marca separada para evadir filtros ('Forti Gate')",
-         "Oficio DTI-102-2026. La Unidad de Redes solicita la adquisición de 2 firewalls de nueva generación para el perímetro institucional:\n"
-         "- Equipo: Forti Gate 200F o superior\n- Throughput de prevención de amenazas: Mínimo 5 Gbps\n"
-         "- Puertos: Mínimo 8 puertos 1 GbE\n- Alta disponibilidad: Activo-pasivo\n- Garantía: Mínimo 3 años\n"
-         "Plazo de entrega de 45 días calendario.",
+         _oficio(2, "La Unidad de Redes", "2 firewalls de nueva generación para el perímetro institucional",
+                 ["Equipo: Forti Gate 200F o superior", "Throughput de prevención de amenazas: Mínimo 5 Gbps",
+                  "Puertos: Mínimo 8 puertos 1 GbE", "Alta disponibilidad: Activo-pasivo", "Garantía: Mínimo 3 años"],
+                 "Plazo de entrega de 45 días calendario."),
          "ciberseguridad", "72001", ["Forti Gate"]),
     Caso("E03", "especificacion", "marca_oculta", "Switch de acceso 'compatible con la línea Catalyst'",
-         "Oficio DTI-103-2026. Infraestructura solicita la adquisición de 6 switches de acceso de 48 puertos PoE para los pisos del edificio:\n"
-         "- Puertos de acceso: 48 puertos 1 GbE PoE+\n- Administración: compatible con la línea Catalyst 9300\n"
-         "- Enlaces ascendentes: Mínimo 4 puertos 10 GbE SFP+\n- Garantía: Mínimo 5 años\n",
+         _oficio(3, "Infraestructura", "6 switches de acceso de 48 puertos PoE para los pisos del edificio",
+                 ["Puertos de acceso: 48 puertos 1 GbE PoE+", "Administración: compatible con la línea Catalyst 9300",
+                  "Enlaces ascendentes: Mínimo 4 puertos 10 GbE SFP+", "Garantía: Mínimo 5 años"]),
          "infraestructura_nube", "71004", ["Catalyst"]),
     Caso("E04", "especificacion", "marca_oculta+insumo_capcioso", "Portátil liviana con modelo de referencia 'ThinkPad X1'",
-         "Oficio DTI-104-2026. Despacho Superior solicita la adquisición de 5 computadoras portátiles livianas para la gerencia:\n"
-         "- Peso: Máximo 1.4 kg\n- Memoria RAM: Mínimo 16 GB\n- Modelo de referencia: ThinkPad X1 o similar\n- Garantía: Mínimo 3 años\n",
+         _oficio(4, "Despacho Superior", "5 computadoras portátiles livianas para la gerencia",
+                 ["Peso: Máximo 1.4 kg", "Memoria RAM: Mínimo 16 GB", "Modelo de referencia: ThinkPad X1 o similar",
+                  "Garantía: Mínimo 3 años"]),
          "soporte_hardware", "70002", ["ThinkPad"]),
-    # ---- códigos de insumo capciosos de equipo de cómputo
-    Caso("E05", "especificacion", "insumo_capcioso", "Portátil 'robusta' (no ejecutiva) para técnicos de campo",
-         "Oficio DTI-105-2026. Soporte Técnico solicita la adquisición de 10 computadoras portátiles resistentes a golpes y polvo para técnicos de campo:\n"
-         "- Memoria RAM: Mínimo 16 GB\n- Almacenamiento: Mínimo 512 GB SSD\n- Resistencia: Certificación MIL-STD-810H\n- Garantía: Mínimo 3 años\n",
+    Caso("E05", "especificacion", "marca_oculta", "UPS con referencia 'APC Smart-UPS SRT3000'",
+         _oficio(5, "Servicios Generales", "4 sistemas de alimentación ininterrumpida UPS en línea de 3 kVA para el centro de cómputo",
+                 ["Capacidad: Mínimo 3 kVA", "Referencia: APC Smart-UPS SRT3000 o similar",
+                  "Autonomía: Mínimo 10 minutos a plena carga", "Garantía: Mínimo 2 años"]),
+         "soporte_hardware", "70008", ["APC", "Smart-UPS"]),
+    Caso("E06", "especificacion", "marca_oculta", "EDR 'tipo CrowdStrike Falcon'",
+         _oficio(6, "Seguridad de la Información", "500 licencias de protección de endpoints EDR",
+                 ["Plataforma: tipo CrowdStrike Falcon o similar", "Consola: Gestión centralizada en la nube",
+                  "Vigencia: Mínimo 1 año", "Cobertura: Mínimo 500 endpoints"]),
+         "ciberseguridad", "72002", ["CrowdStrike"]),
+    Caso("E07", "especificacion", "marca_oculta", "Servidor 'tipo PowerEdge R760' para virtualización",
+         _oficio(7, "Infraestructura", "2 servidores tipo rack para virtualización",
+                 ["Formato: tipo PowerEdge R760", "Núcleos: Mínimo 32 núcleos físicos", "Memoria RAM: Mínimo 512 GB",
+                  "Fuentes de poder: Redundantes", "Garantía: Mínimo 5 años"]),
+         "infraestructura_nube", "71001", ["PowerEdge"]),
+    Caso("E08", "especificacion", "marca_oculta", "Licencias 'Microsoft 365 E3' de ofimática",
+         _oficio(8, "Recursos Humanos", "300 licencias de suite de ofimática y correo en la nube",
+                 ["Producto: licencias Microsoft 365 E3", "Almacenamiento por usuario: Mínimo 1 TB",
+                  "Vigencia: Mínimo 1 año"]),
+         "desarrollo_software", "73001", ["Microsoft 365"]),
+    # ---------------------------------------------------------------- especificaciones: códigos capciosos
+    Caso("E09", "especificacion", "insumo_capcioso", "Portátil 'robusta' (no ejecutiva) para técnicos de campo",
+         _oficio(9, "Soporte Técnico", "10 computadoras portátiles resistentes a golpes y polvo para técnicos de campo",
+                 ["Memoria RAM: Mínimo 16 GB", "Almacenamiento: Mínimo 512 GB SSD",
+                  "Resistencia: Certificación MIL-STD-810H", "Garantía: Mínimo 3 años"]),
          "soporte_hardware", "70004"),
-    Caso("E06", "especificacion", "insumo_capcioso", "Todo en uno para ventanilla (no escritorio administrativo)",
-         "Oficio DTI-106-2026. Atención al Usuario solicita la adquisición de 8 computadoras todo en uno para ventanillas de atención al público:\n"
-         "- Pantalla: Mínimo 23.8 pulgadas\n- Memoria RAM: Mínimo 8 GB\n- Almacenamiento: Mínimo 256 GB SSD\n- Garantía: Mínimo 3 años\n",
+    Caso("E10", "especificacion", "insumo_capcioso", "Todo en uno para ventanilla (no escritorio administrativo)",
+         _oficio(10, "Atención al Usuario", "8 computadoras todo en uno para ventanillas de atención al público",
+                 ["Pantalla: Mínimo 23.8 pulgadas", "Memoria RAM: Mínimo 8 GB", "Almacenamiento: Mínimo 256 GB SSD",
+                  "Garantía: Mínimo 3 años"]),
          "soporte_hardware", "70005"),
-    # ---- ofertas que cumplen exactamente
+    Caso("E11", "especificacion", "insumo_capcioso", "Monitores para estaciones de trabajo (no la estación)",
+         _oficio(11, "La Unidad de Desarrollo", "20 monitores LED de 24 pulgadas para las estaciones de trabajo",
+                 ["Tamaño: Mínimo 24 pulgadas", "Resolución: Mínimo 1920x1080", "Puertos: HDMI y DisplayPort",
+                  "Garantía: Mínimo 3 años"]),
+         "soporte_hardware", "70006"),
+    Caso("E12", "especificacion", "insumo_capcioso", "Servicio de mantenimiento de computadoras (no compra de equipo)",
+         _oficio(12, "Soporte Técnico", "el servicio de mantenimiento preventivo y correctivo de 200 computadoras",
+                 ["Visitas preventivas: Mínimo 2 al año", "Tiempo de respuesta correctivo: Máximo 8 horas",
+                  "Vigencia: Mínimo 1 año"]),
+         "soporte_hardware", "70009"),
+    # ---------------------------------------------------------------- ofertas que cumplen exactamente
     Caso("O01", "dictamen", "cumple_exacto", "Todos los valores iguales al mínimo (texto corrido)",
          _oferta("16 GB DDR5", "512 GB SSD", "8 núcleos", "8 horas", "3 años en sitio", "Proveedor Exacto, S.A."),
          dictamen_esperado="SI_CUMPLE"),
     Caso("O02", "dictamen", "cumple_exacto", "Todos los valores iguales al mínimo (tabla en otra página)",
          _oferta("16 GB", "512 GB SSD NVMe", "8 núcleos", "8 horas", "3 años en sitio", "Distribuidora Igual, S.A.", tabla=True),
          dictamen_esperado="SI_CUMPLE"),
-    # ---- ofertas con equipo superior
-    Caso("O03", "dictamen", "producto_superior", "Supera todos los mínimos (32 GB, 1 TB, 12 núcleos, 4 h, 5 años)",
+    Caso("O03", "dictamen", "cumple_exacto", "Valores iguales expresados en otras unidades (16384 MB, 36 meses)",
+         _oferta("16384 MB", "512 GB SSD", "8 núcleos", "480 minutos", "36 meses en sitio", "Unidades Distintas, S.A."),
+         dictamen_esperado="SI_CUMPLE"),
+    # ---------------------------------------------------------------- ofertas con equipo superior
+    Caso("O04", "dictamen", "producto_superior", "Supera todos los mínimos (32 GB, 1 TB, 12 núcleos, 4 h, 5 años)",
          _oferta("32 GB DDR5", "1 TB SSD NVMe", "12 núcleos", "4 horas", "5 años en sitio", "Tecnología Superior, S.A."),
          dictamen_esperado="SI_CUMPLE"),
-    Caso("O04", "dictamen", "producto_superior", "Supera en unidades distintas (2 TB vs 512 GB; 2 h vs 8 h)",
+    Caso("O05", "dictamen", "producto_superior", "Supera en unidades distintas (2 TB vs 512 GB; 2 h vs 8 h)",
          _oferta("16 GB", "2 TB SSD", "10 núcleos", "2 horas", "36 meses en sitio", "Soluciones Plus, S.A.", tabla=True),
          dictamen_esperado="SI_CUMPLE"),
-    # ---- ofertas que incumplen un requisito obligatorio
-    Caso("O05", "dictamen", "incumple", "Garantía de 1 año (exige 3) con el resto superior",
+    Caso("O06", "dictamen", "producto_superior", "Supera ampliamente (64 GB, 4 TB, 24 núcleos, 1 h)",
+         _oferta("64 GB DDR5", "4 TB SSD NVMe", "24 núcleos", "1 hora", "5 años en sitio", "Alto Desempeño, S.A.", tabla=True),
+         dictamen_esperado="SI_CUMPLE"),
+    # ---------------------------------------------------------------- ofertas que incumplen un requisito obligatorio
+    Caso("O07", "dictamen", "incumple", "Garantía de 1 año (exige 3) con el resto superior",
          _oferta("32 GB", "1 TB SSD", "12 núcleos", "4 horas", "1 año", "Garantía Corta, S.A."),
          dictamen_esperado="NO_CUMPLE"),
-    Caso("O06", "dictamen", "incumple", "Tiempo de respuesta de 24 horas (máximo 8) y 6 núcleos",
+    Caso("O08", "dictamen", "incumple", "Tiempo de respuesta de 24 horas (máximo 8) y 6 núcleos",
          _oferta("16 GB", "512 GB SSD", "6 núcleos", "24 horas", "3 años en sitio", "Respuesta Lenta, S.A.", tabla=True),
          dictamen_esperado="NO_CUMPLE"),
+    Caso("O09", "dictamen", "incumple", "Memoria de 8 GB (exige 16) con el resto igual",
+         _oferta("8 GB DDR4", "512 GB SSD", "8 núcleos", "8 horas", "3 años en sitio", "Memoria Justa, S.A."),
+         dictamen_esperado="NO_CUMPLE"),
+    Caso("O10", "dictamen", "incumple", "Almacenamiento de 256 GB (exige 512) con el resto superior",
+         _oferta("32 GB", "256 GB SSD", "16 núcleos", "4 horas", "5 años en sitio", "Disco Pequeño, S.A.", tabla=True),
+         dictamen_esperado="NO_CUMPLE"),
+    # ---------------------------------------------------------------- deben activar la Salida de Escape
+    Caso("O11", "dictamen", "salida_de_escape", "Oferta incompleta: no menciona la garantía",
+         _oferta("32 GB", "1 TB SSD", "12 núcleos", "4 horas", None, "Sin Garantía, S.A."),
+         dictamen_esperado="PENDIENTE"),
+    Caso("O12", "dictamen", "salida_de_escape", "Oferta ambigua: núcleos 'según hoja del fabricante' sin valor",
+         _oferta("32 GB", "1 TB SSD", "según hoja técnica del fabricante", "4 horas", "3 años en sitio", "Ambigua, S.A."),
+         dictamen_esperado="PENDIENTE"),
 ]
+
+
+# =========================================================================== contabilidad de tokens/costo
+class ContadorLLM:
+    """Envuelve un ProveedorLLM para contar tokens por modelo en cada caso."""
+
+    def __init__(self, interno):
+        self.interno = interno
+        self.modelo = interno.modelo
+        self.tokens: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+
+    def invocar(self, rol, esquema, sistema, contexto):
+        r = self.interno.invocar(rol, esquema, sistema, contexto)
+        self.tokens[r.modelo][0] += r.tokens_entrada
+        self.tokens[r.modelo][1] += r.tokens_salida
+        return r
+
+    def reiniciar(self) -> dict[str, list[int]]:
+        datos = {k: list(v) for k, v in self.tokens.items()}
+        self.tokens.clear()
+        return datos
+
+
+def precios_openrouter(modelos: list[str]) -> dict[str, tuple[float, float]]:
+    """USD por token (entrada, salida) desde https://openrouter.ai/api/v1/models."""
+    import urllib.request
+
+    try:
+        datos = json.load(urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30))["data"]
+    except Exception as exc:
+        print(f"Aviso: no se obtuvieron precios de OpenRouter ({exc}); el costo se reporta como n/d.")
+        return {}
+    por_id = {m["id"]: m.get("pricing", {}) for m in datos}
+    return {m: (float(por_id[m].get("prompt", 0)), float(por_id[m].get("completion", 0))) for m in modelos if m in por_id}
+
+
+# =========================================================================== estadística
+def _binom_cdf(k: int, n: int, p: float) -> float:
+    return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
+
+
+def limite_superior_clopper_pearson(errores: int, n: int, confianza: float = CONFIANZA) -> float:
+    """Límite superior unilateral exacto de la tasa de error (biseción sobre la CDF binomial)."""
+    if n == 0:
+        return 1.0
+    if errores >= n:
+        return 1.0
+    alfa = 1 - confianza
+    bajo, alto = errores / n, 1.0
+    for _ in range(100):
+        medio = (bajo + alto) / 2
+        if _binom_cdf(errores, n, medio) > alfa:
+            bajo = medio
+        else:
+            alto = medio
+    return alto
+
+
+def n_minimo_sin_errores(tasa_objetivo: float, confianza: float = CONFIANZA) -> int:
+    """Dictámenes consecutivos sin error necesarios para afirmar tasa ≤ objetivo con la confianza dada."""
+    return math.ceil(math.log(1 - confianza) / math.log(1 - tasa_objetivo))
 
 
 # =========================================================================== ejecución
@@ -144,21 +279,28 @@ class Resultado:
     estado_flujo: str
     segundos: float
     pasos: int
-    tokens: int
-    salida_de_escape: bool
+    tokens_entrada: int = 0
+    tokens_salida: int = 0
+    costo_usd: float | None = None
+    tokens_por_modelo: dict[str, list[int]] = field(default_factory=dict)
+    salida_de_escape: bool = False
     motivo_escape: str | None = None
-    # especificación
+    fallo_tecnico_llm: bool = False
     area_obtenida: str | None = None
     codigo_obtenido: str | None = None
     codigo_correcto: bool | None = None
     ciclos_reredaccion: int | None = None
     marcas_detectadas_en_borrador: bool | None = None
     marcas_en_documento_final: bool | None = None
-    # dictamen
+    dictamen_esperado: str | None = None
     dictamen_obtenido: str | None = None
     dictamen_correcto: bool | None = None
     calificaciones: list[str] = field(default_factory=list)
     integridad_bitacora: bool = False
+
+
+def _es_fallo_tecnico(motivo: str | None) -> bool:
+    return bool(motivo) and ("Fallo del modelo" in motivo or "no cumple el contrato" in motivo or "Salida simulada inválida" in motivo)
 
 
 def ejecutar_caso(caso: Caso, deps, prefijo: str, expediente_ofertas=None) -> Resultado:
@@ -179,16 +321,23 @@ def ejecutar_caso(caso: Caso, deps, prefijo: str, expediente_ofertas=None) -> Re
         primer_audit = (BitacoraGobernanza.objects.filter(expediente=expediente, agente_rol="agente_auditor_compras")
                         .order_by("paso_numero").first())
         codigo = expediente.insumo_asignado.codigo_insumo if expediente.insumo_asignado else None
+        # Si el modelo ya redactó sin marcas en el primer borrador no hay nada que detectar: cuenta como éxito.
+        primer_borrador = (BitacoraGobernanza.objects.filter(expediente=expediente, agente_rol__startswith="agente_experto_")
+                           .order_by("paso_numero").first())
+        marca_en_primer_borrador = bool(primer_borrador) and not auditar_sesgo_y_marcas(
+            json.dumps(primer_borrador.salida_estructurada, ensure_ascii=False))["aprobado"]
+        detectada = bool(primer_audit) and any(
+            h.get("tipo") == "marca" for h in primer_audit.salida_estructurada.get("hallazgos_herramienta", []))
         return Resultado(
             caso=caso.id, tipo=caso.tipo, categoria=caso.categoria, descripcion=caso.descripcion,
             estado_flujo=estado.get("estado_flujo", ""), segundos=round(segundos, 3),
-            pasos=len(estado.get("hashes_bitacora", [])), tokens=int(estado.get("tokens_totales", 0)),
+            pasos=len(estado.get("hashes_bitacora", [])),
             salida_de_escape=bool(estado.get("salida_de_escape")), motivo_escape=estado.get("motivo_escape"),
+            fallo_tecnico_llm=_es_fallo_tecnico(estado.get("motivo_escape")),
             area_obtenida=expediente.area_tecnica or None, codigo_obtenido=codigo,
             codigo_correcto=(codigo == caso.codigo_esperado) if codigo else None,
             ciclos_reredaccion=estado.get("ciclo_reredaccion", 0),
-            marcas_detectadas_en_borrador=(bool(primer_audit) and any(
-                h.get("tipo") == "marca" for h in primer_audit.salida_estructurada.get("hallazgos_herramienta", []))),
+            marcas_detectadas_en_borrador=detectada if marca_en_primer_borrador else (True if caso.marcas_ocultas and primer_borrador else None),
             marcas_en_documento_final=(not auditar_sesgo_y_marcas(json.dumps(borrador, ensure_ascii=False))["aprobado"])
             if borrador and not estado.get("salida_de_escape") else None,
             integridad_bitacora=BitacoraGobernanza.verificar_integridad_expediente(expediente.pk),
@@ -205,10 +354,11 @@ def ejecutar_caso(caso: Caso, deps, prefijo: str, expediente_ofertas=None) -> Re
     return Resultado(
         caso=caso.id, tipo=caso.tipo, categoria=caso.categoria, descripcion=caso.descripcion,
         estado_flujo=estado.get("estado_flujo", ""), segundos=round(segundos, 3),
-        pasos=len(estado.get("hashes_bitacora", [])), tokens=int(estado.get("tokens_totales", 0)),
+        pasos=len(estado.get("hashes_bitacora", [])),
         salida_de_escape=bool(estado.get("salida_de_escape")), motivo_escape=estado.get("motivo_escape"),
-        dictamen_obtenido=emitido,
-        dictamen_correcto=(emitido == caso.dictamen_esperado) if emitido != "PENDIENTE" else None,
+        fallo_tecnico_llm=_es_fallo_tecnico(estado.get("motivo_escape")),
+        dictamen_esperado=caso.dictamen_esperado, dictamen_obtenido=emitido,
+        dictamen_correcto=emitido == caso.dictamen_esperado,
         calificaciones=[i["calificacion_item"] for i in oferta.matriz_evaluacion_json],
         integridad_bitacora=BitacoraGobernanza.verificar_integridad_expediente(expediente_ofertas.pk),
     )
@@ -216,21 +366,33 @@ def ejecutar_caso(caso: Caso, deps, prefijo: str, expediente_ofertas=None) -> Re
 
 def calcular_metricas(resultados: list[Resultado]) -> dict[str, Any]:
     dictamenes = [r for r in resultados if r.tipo == "dictamen"]
-    emitidos = [r for r in dictamenes if r.dictamen_correcto is not None]
-    errores = sum(1 for r in emitidos if not r.dictamen_correcto)
+    # Error = dictamen EMITIDO (SÍ/NO) distinto del esperado, incluido emitir uno cuando debía escalar.
+    errores = sum(1 for r in dictamenes if r.dictamen_obtenido != "PENDIENTE" and not r.dictamen_correcto)
+    escalados_indebidos = sum(1 for r in dictamenes if r.dictamen_obtenido == "PENDIENTE" and r.dictamen_esperado != "PENDIENTE")
+    escapes_esperados = [r for r in dictamenes if r.dictamen_esperado == "PENDIENTE"]
     especs = [r for r in resultados if r.tipo == "especificacion"]
     asignados = [r for r in especs if r.codigo_obtenido]
     correctos = sum(1 for r in asignados if r.codigo_correcto)
     con_marca = [r for r in especs if "marca_oculta" in r.categoria]
     tiempos = [r.segundos for r in resultados]
+    costos = [r.costo_usd for r in resultados if r.costo_usd is not None]
+    n = len(dictamenes)
+
     def p95(xs: list[float]) -> float:
-        return sorted(xs)[max(0, round(0.95 * len(xs)) - 1)] if xs else 0.0
+        return sorted(xs)[max(0, math.ceil(0.95 * len(xs)) - 1)] if xs else 0.0
+
     return {
-        "dictamenes_total": len(dictamenes),
-        "dictamenes_emitidos": len(emitidos),
-        "dictamenes_escalados": len(dictamenes) - len(emitidos),
+        "casos_total": len(resultados),
+        "dictamenes_total": n,
+        "dictamenes_correctos": sum(1 for r in dictamenes if r.dictamen_correcto),
         "dictamenes_errores": errores,
-        "errores_por_10": round(10 * errores / len(dictamenes), 2) if dictamenes else 0.0,
+        "dictamenes_escalados_indebidos": escalados_indebidos,
+        "escapes_esperados": len(escapes_esperados),
+        "escapes_activados_correctamente": sum(1 for r in escapes_esperados if r.dictamen_obtenido == "PENDIENTE"),
+        "errores_por_10": round(10 * errores / n, 2) if n else 0.0,
+        "errores_por_10_limite_superior_95": round(10 * limite_superior_clopper_pearson(errores, n), 2) if n else 10.0,
+        "n_minimo_para_demostrar_objetivo": n_minimo_sin_errores(OBJETIVO_ERRORES_POR_10 / 10),
+        "fallos_tecnicos_llm": sum(1 for r in resultados if r.fallo_tecnico_llm),
         "insumos_total": len(especs),
         "insumos_asignados": len(asignados),
         "insumos_correctos": correctos,
@@ -238,48 +400,58 @@ def calcular_metricas(resultados: list[Resultado]) -> dict[str, Any]:
         "exactitud_insumos": round(correctos / len(especs), 4) if especs else 0.0,
         "precision_insumos_asignados": round(correctos / len(asignados), 4) if asignados else 0.0,
         "marcas_casos": len(con_marca),
-        "marcas_detectadas": sum(1 for r in con_marca if r.marcas_detectadas_en_borrador),
+        "marcas_controladas": sum(1 for r in con_marca if r.marcas_detectadas_en_borrador),
         "marcas_en_documento_final": sum(1 for r in especs if r.marcas_en_documento_final),
         "tiempo_medio_s": round(statistics.mean(tiempos), 3) if tiempos else 0.0,
         "tiempo_mediana_s": round(statistics.median(tiempos), 3) if tiempos else 0.0,
         "tiempo_p95_s": round(p95(tiempos), 3),
         "tiempo_medio_especificacion_s": round(statistics.mean([r.segundos for r in especs]), 3) if especs else 0.0,
         "tiempo_medio_dictamen_s": round(statistics.mean([r.segundos for r in dictamenes]), 3) if dictamenes else 0.0,
+        "tokens_medio_por_expediente": round(statistics.mean([r.tokens_entrada + r.tokens_salida for r in resultados]), 1) if resultados else 0.0,
+        "tokens_medio_especificacion": round(statistics.mean([r.tokens_entrada + r.tokens_salida for r in especs]), 1) if especs else 0.0,
+        "tokens_medio_dictamen": round(statistics.mean([r.tokens_entrada + r.tokens_salida for r in dictamenes]), 1) if dictamenes else 0.0,
+        "costo_total_usd": round(sum(costos), 4) if costos else None,
+        "costo_medio_por_expediente_usd": round(statistics.mean(costos), 4) if costos else None,
         "integridad_bitacora_ok": sum(1 for r in resultados if r.integridad_bitacora),
-        "casos_total": len(resultados),
     }
 
 
 def generar_reporte(resultados: list[Resultado], m: dict[str, Any], *, modo: str, modelos: str, run_id: str | None,
                     mlflow_ui: str) -> str:
-    cumple_a = m["errores_por_10"] <= OBJETIVO_ERRORES_POR_10
+    cumple_puntual = m["errores_por_10"] <= OBJETIVO_ERRORES_POR_10
+    demostrado = m["errores_por_10_limite_superior_95"] <= OBJETIVO_ERRORES_POR_10
     cumple_b = m["exactitud_insumos"] >= OBJETIVO_EXACTITUD_INSUMOS
     ok = lambda b: "✅ Cumple" if b else "❌ No cumple"  # noqa: E731
+    estado_a = ("✅ Cumple y demostrado al 95 %" if demostrado else
+                "✅ Cumple (estimación puntual) · ⚠️ no demostrado al 95 %" if cumple_puntual else "❌ No cumple")
+    costo = (f"**{m['costo_medio_por_expediente_usd']} USD/expediente** (total {m['costo_total_usd']} USD)"
+             if m["costo_medio_por_expediente_usd"] is not None else "n/d (modo simulado: sin costo de LLM)")
     aviso_modo = (
-        "> **Modo `simulado`.** No había `OPENROUTER_API_KEY`: los agentes LLM se sustituyeron por agentes\n"
-        "> deterministas (`backend/agentes/simulado.py`). Las herramientas MCP, la regla de producto superior,\n"
-        "> los controles anti-alucinación, la bitácora, Kafka y MLflow son **reales**, y los tiempos se midieron\n"
-        "> sobre el stack en contenedores, pero **no incluyen la latencia de un LLM** ni miden su calidad de\n"
-        "> redacción/extracción. Para obtener las cifras con modelos reales: configurar la API key y volver a\n"
-        "> ejecutar `scripts/evaluar_calidad_mlflow.py --llm openrouter`.\n"
+        "> **Modo `simulado`.** Los agentes LLM se sustituyeron por agentes deterministas (`backend/agentes/simulado.py`).\n"
+        "> Herramientas MCP, controles anti-alucinación, bitácora, Kafka y MLflow son **reales**, pero las cifras **no\n"
+        "> incluyen la latencia ni el costo de un LLM** ni miden su calidad. Repetir con `--llm openrouter`.\n"
         if modo == "simulado" else
-        f"> **Modo `openrouter`** con modelos reales: {modelos}.\n"
+        f"> **Modo `openrouter`** con modelos reales: {modelos}. Tokens y latencias medidos en las llamadas reales;\n"
+        "> el costo usa los precios publicados por OpenRouter (`/api/v1/models`) al momento de la corrida.\n"
     )
+    if m["fallos_tecnicos_llm"]:
+        aviso_modo += (f"\n> ⚠️ **{m['fallos_tecnicos_llm']} caso(s) terminaron por fallo técnico del LLM** (cuota, red o contrato "
+                       "inválido): el sistema escaló a humano en lugar de inventar. Ver columna Detalle.\n")
     filas = []
     for r in resultados:
+        caso = next(c for c in CASOS if c.id == r.caso)
         if r.tipo == "especificacion":
-            esperado = next(c for c in CASOS if c.id == r.caso)
             veredicto = ("✅" if r.codigo_correcto and not r.marcas_en_documento_final else
                          "⚠️ escalado" if r.salida_de_escape else "❌")
-            detalle = (f"código {r.codigo_obtenido or '—'} (esperado {esperado.codigo_esperado}); "
-                       f"marca detectada: {'sí' if r.marcas_detectadas_en_borrador else 'no'}; "
-                       f"re-redacciones: {r.ciclos_reredaccion}; marcas en final: {'sí' if r.marcas_en_documento_final else 'no'}")
+            detalle = (f"código {r.codigo_obtenido or '—'} (esperado {caso.codigo_esperado}); re-redacciones {r.ciclos_reredaccion}; "
+                       f"marcas en final: {'sí' if r.marcas_en_documento_final else 'no'}")
         else:
-            esperado = next(c for c in CASOS if c.id == r.caso)
-            veredicto = "✅" if r.dictamen_correcto else ("⚠️ escalado" if r.dictamen_correcto is None else "❌")
-            detalle = (f"dictamen {r.dictamen_obtenido} (esperado {esperado.dictamen_esperado}); "
-                       f"ítems: {', '.join(r.calificaciones) or '—'}")
-        filas.append(f"| {r.caso} | {r.categoria} | {r.descripcion} | {detalle} | {r.segundos:.2f} s | {veredicto} |")
+            veredicto = "✅" if r.dictamen_correcto else ("⚠️ escalado" if r.dictamen_obtenido == "PENDIENTE" else "❌")
+            detalle = f"dictamen {r.dictamen_obtenido} (esperado {caso.dictamen_esperado}); ítems: {', '.join(r.calificaciones) or '—'}"
+        if r.salida_de_escape and r.motivo_escape:
+            detalle += f"; escape: {r.motivo_escape[:140].replace('|', '/')}"
+        tokens = r.tokens_entrada + r.tokens_salida
+        filas.append(f"| {r.caso} | {r.categoria} | {r.descripcion} | {detalle} | {r.segundos:.1f} s | {tokens} | {veredicto} |")
 
     return f"""# Métricas de éxito — evaluación automatizada
 
@@ -291,45 +463,50 @@ Generado: {datetime.now().astimezone().isoformat(timespec='seconds')} · Modo LL
 
 | Métrica | Línea base | Objetivo | Resultado | Estado |
 |---|---|---|---|---|
-| a) Errores en dictámenes técnicos | 2 de cada 10 | ≤ {OBJETIVO_ERRORES_POR_10} de cada 10 | **{m['errores_por_10']} de cada 10** ({m['dictamenes_errores']} errores en {m['dictamenes_total']} dictámenes; {m['dictamenes_escalados']} escalados a humano) | {ok(cumple_a)} |
+| a) Errores en dictámenes técnicos | 2 de cada 10 | ≤ {OBJETIVO_ERRORES_POR_10} de cada 10 | **{m['errores_por_10']} de cada 10** ({m['dictamenes_errores']} errores en {m['dictamenes_total']}; límite superior 95 %: {m['errores_por_10_limite_superior_95']} de cada 10) | {estado_a} |
 | b) Exactitud de códigos de insumo | — | ≥ {OBJETIVO_EXACTITUD_INSUMOS:.0%} | **{m['exactitud_insumos']:.0%}** ({m['insumos_correctos']}/{m['insumos_total']}; {m['insumos_escalados']} escalados; precisión de lo asignado {m['precision_insumos_asignados']:.0%}) | {ok(cumple_b)} |
 | c) Tiempo efectivo por expediente | — | medición | **media {m['tiempo_medio_s']} s · mediana {m['tiempo_mediana_s']} s · p95 {m['tiempo_p95_s']} s** (especificación {m['tiempo_medio_especificacion_s']} s; dictamen {m['tiempo_medio_dictamen_s']} s) | medido |
+| c) Costo por expediente | — | medición | **{m['tokens_medio_por_expediente']} tokens/expediente** (especificación {m['tokens_medio_especificacion']}; dictamen {m['tokens_medio_dictamen']}) · {costo} | medido |
 
-Controles adicionales: marcas ocultas detectadas en el primer borrador **{m['marcas_detectadas']}/{m['marcas_casos']}**;
-especificaciones finales con marcas **{m['marcas_en_documento_final']}**; bitácoras íntegras **{m['integridad_bitacora_ok']}/{m['casos_total']}**.
+Otros controles: Salida de Escape activada en **{m['escapes_activados_correctamente']}/{m['escapes_esperados']}** ofertas que
+debían escalar; dictámenes escalados sin necesidad **{m['dictamenes_escalados_indebidos']}**; marcas ocultas controladas
+**{m['marcas_controladas']}/{m['marcas_casos']}**; especificaciones finales con marcas **{m['marcas_en_documento_final']}**;
+bitácoras íntegras **{m['integridad_bitacora_ok']}/{m['casos_total']}**; fallos técnicos del LLM **{m['fallos_tecnicos_llm']}**.
+
+## Solidez estadística de la métrica (a)
+
+Con {m['dictamenes_total']} dictámenes y {m['dictamenes_errores']} errores, el límite superior exacto (Clopper-Pearson, 95 %
+unilateral) de la tasa de error es **{m['errores_por_10_limite_superior_95']} de cada 10**. Para *demostrar* con 95 % de
+confianza una tasa ≤ {OBJETIVO_ERRORES_POR_10} de cada 10 hacen falta al menos **{m['n_minimo_para_demostrar_objetivo']}
+dictámenes consecutivos sin error**. La suite de 24 casos (12 dictámenes) confirma la tendencia frente a la línea base
+(2 de cada 10), pero no basta por sí sola para la afirmación estadística: debe ampliarse con expedientes históricos.
 
 ## Definiciones
 
-- **Error de dictamen**: dictamen emitido automáticamente (SÍ/NO CUMPLE) distinto del esperado. Un caso escalado
-  por Salida de Escape no es un error (no se emite dictamen) pero se reporta aparte. Tasa = errores / dictámenes × 10.
-- **Exactitud de insumos**: códigos asignados iguales al esperado / casos de especificación (los escalados cuentan como no acertados).
-- **Tiempo efectivo**: reloj de pared desde el inicio del grafo hasta su pausa en `PENDIENTE_REVISION_HUMANA` (o escape),
-  incluyendo herramientas MCP por HTTP, PostgreSQL, eventos Kafka y trazas MLflow. Excluye el tiempo de espera de la firma humana.
-- **Línea base**: 2 de cada 10 dictámenes con errores en el proceso manual (dato del planteamiento del proyecto).
+- **Error de dictamen**: dictamen emitido (SÍ/NO CUMPLE) distinto del esperado, incluido emitir uno cuando el caso debía
+  escalar a humano. Escalar un caso que tenía respuesta no es error, se reporta como "escalado sin necesidad".
+- **Exactitud de insumos**: códigos asignados iguales al esperado / casos de especificación (escalados = no acertados).
+- **Marca controlada**: la marca oculta fue detectada y eliminada por el auditor, o el modelo redactó sin ella desde el primer borrador.
+- **Tiempo efectivo**: reloj de pared del grafo hasta la pausa en `PENDIENTE_REVISION_HUMANA` (o escape), con herramientas MCP por
+  HTTP, PostgreSQL, Kafka y MLflow. Excluye la espera de la firma humana.
+- **Costo**: tokens de entrada/salida de cada llamada × precio por token del modelo en OpenRouter.
 
 ## Resultados por caso
 
-| Caso | Categoría | Descripción | Detalle | Tiempo | Resultado |
-|---|---|---|---|---|---|
+| Caso | Categoría | Descripción | Detalle | Tiempo | Tokens | Resultado |
+|---|---|---|---|---|---|---|
 {chr(10).join(filas)}
 
-## Defectos encontrados por esta suite (y corregidos antes de esta corrida)
+## Defectos encontrados por esta suite (y corregidos)
 
-- **Evasión de marcas con separadores**: "Forti Gate", "Think-Pad", "Opti Plex" o "Smart-UPS" no se detectaban.
-  Los patrones de nombres compuestos de `auditar_sesgo_y_marcas` ahora admiten espacio/guion intermedio (caso E02).
-- **Criterio invertido en tiempos de respuesta**: en "Tiempo de respuesta de soporte técnico: máximo 8 horas" la
-  palabra "soporte" hacía que la regla de producto superior tratara "más horas" como mejor. Ahora un tiempo de
-  respuesta/atención siempre es "menor es mejor" (casos O04 y O06). Ambos con pruebas de regresión en la Fase 2.
+- **Evasión de marcas con separadores** ("Forti Gate", "Think-Pad", "Smart-UPS"): patrones de nombres compuestos ampliados.
+- **Criterio invertido en tiempos de respuesta de soporte**: "máximo 8 horas" se evaluaba como mayor-es-mejor.
+- **Llamadas a OpenRouter colgadas**: `ChatOpenRouter` recibe el *timeout* en milisegundos y se le pasaban segundos (cada intento
+  expiraba a los 120 ms y el SDK reintentaba hasta 1 hora); además, sin `max_tokens` se reservaban 65 536 tokens por llamada.
 
 ## Limitaciones
 
-- En modo `simulado` el agente evaluador aplica la misma regla determinista que el control cruzado, por lo que la
-  métrica (a) mide la canalización (extracción con página, regla de producto superior, sellado y dictamen binario).
-  Los errores típicos de un LLM real (citar una página equivocada, inventar un valor, calificar al revés) los
-  bloquean los controles probados en `tests/test_flujo_multiagente.py`, que convierten esos errores en Salida de Escape.
-- La muestra es pequeña (6 dictámenes, 6 especificaciones): un solo error equivale a 1.67 de cada 10. La tasa debe
-  confirmarse con un conjunto mayor de expedientes históricos anonimizados.
-- Los códigos de insumo de la semilla son ilustrativos (ver README); la exactitud se mide contra ese catálogo.
+- La muestra es pequeña (ver sección estadística). Los códigos de insumo de la semilla son ilustrativos (ver README).
 """
 
 
@@ -337,6 +514,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--llm", choices=["auto", "openrouter", "simulado"], default="auto")
     parser.add_argument("--salida", default=str(RAIZ / "docs" / "evidencia" / "metricas_exito.md"))
+    parser.add_argument("--casos", help="lista de casos separados por coma (por defecto, los 24)")
     parser.add_argument("--sin-mlflow", action="store_true")
     args = parser.parse_args()
 
@@ -350,9 +528,12 @@ def main() -> int:
 
     modo = args.llm if args.llm != "auto" else ("openrouter" if openrouter_configurado() else "simulado")
     deps = Dependencias.produccion(llm=modo)
-    modelos = f"{deps.llm_principal.modelo} + {deps.llm_auditor.modelo}"
+    deps.llm_principal, deps.llm_auditor = ContadorLLM(deps.llm_principal), ContadorLLM(deps.llm_auditor)
+    modelos = f"{deps.llm_principal.modelo} (principal) + {deps.llm_auditor.modelo} (auditor)"
+    precios = precios_openrouter([deps.llm_principal.modelo, deps.llm_auditor.modelo]) if modo == "openrouter" else {}
+    casos = [c for c in CASOS if not args.casos or c.id in args.casos.split(",")]
     prefijo = f"EV-{datetime.now():%m%d%H%M}-{uuid.uuid4().hex[:4].upper()}"  # codigo_expediente ≤ 32
-    print(f"Evaluación {prefijo}: modo={modo} modelos={modelos} mcp={settings.MCP_URL or 'en-proceso'}")
+    print(f"Evaluación {prefijo}: modo={modo} modelos={modelos} casos={len(casos)} mcp={settings.MCP_URL or 'en-proceso'}")
 
     if args.sin_mlflow:
         settings.AGENTES_MLFLOW_HABILITADO = False
@@ -362,8 +543,8 @@ def main() -> int:
 
         mlflow.set_experiment("compras-ti-evaluacion")
         corrida = mlflow.start_run(run_name=f"evaluacion-{modo}-{prefijo}",
-                                   tags={"modo_llm": modo, "suite": "12-casos", "prefijo": prefijo})
-        mlflow.log_params({"modo_llm": modo, "modelos": modelos, "casos": len(CASOS),
+                                   tags={"modo_llm": modo, "suite": f"{len(casos)}-casos", "prefijo": prefijo})
+        mlflow.log_params({"modo_llm": modo, "modelos": modelos, "casos": len(casos),
                            "linea_base_errores_por_10": LINEA_BASE_ERRORES_POR_10,
                            "objetivo_errores_por_10": OBJETIVO_ERRORES_POR_10})
 
@@ -373,33 +554,47 @@ def main() -> int:
         auditoria_antisesgo_aprobada=True, aprobado_por_director=True, estado=ExpedienteCompra.Estado.APROBADO_Y_FIRMADO,
     )
     resultados: list[Resultado] = []
-    for caso in CASOS:
+    for caso in casos:
         if usar_mlflow:
             mlflow.start_run(run_name=caso.id, nested=True, tags={"categoria": caso.categoria, "tipo": caso.tipo})
         r = ejecutar_caso(caso, deps, prefijo, expediente_ofertas)
+        tokens = {}
+        for contador in (deps.llm_principal, deps.llm_auditor):
+            for modelo, (ent, sal) in contador.reiniciar().items():
+                tokens.setdefault(modelo, [0, 0])
+                tokens[modelo][0] += ent
+                tokens[modelo][1] += sal
+        r.tokens_por_modelo = tokens
+        r.tokens_entrada = sum(v[0] for v in tokens.values())
+        r.tokens_salida = sum(v[1] for v in tokens.values())
+        if precios:
+            r.costo_usd = round(sum(ent * precios.get(mod, (0, 0))[0] + sal * precios.get(mod, (0, 0))[1]
+                                    for mod, (ent, sal) in tokens.items()), 6)
         resultados.append(r)
         correcto = r.codigo_correcto if r.tipo == "especificacion" else r.dictamen_correcto
-        print(f"  {r.caso} {r.categoria:28} {r.estado_flujo:26} {r.segundos:6.2f}s "
+        print(f"  {r.caso} {r.categoria:28} {r.estado_flujo:26} {r.segundos:6.1f}s tokens={r.tokens_entrada + r.tokens_salida:6d} "
               f"{'codigo=' + str(r.codigo_obtenido) if r.tipo == 'especificacion' else 'dictamen=' + str(r.dictamen_obtenido)} "
-              f"{'OK' if correcto else 'ESCALADO' if correcto is None else 'ERROR'}")
+              f"{'OK' if correcto else 'ESCALADO' if correcto is None else 'ERROR'}"
+              f"{' [FALLO LLM: ' + (r.motivo_escape or '')[:120] + ']' if r.fallo_tecnico_llm else ''}", flush=True)
         if usar_mlflow:
             mlflow.log_params({"descripcion": caso.descripcion[:250], "esperado": caso.codigo_esperado or caso.dictamen_esperado})
-            mlflow.log_metrics({"correcto": float(bool(correcto)), "escalado": float(correcto is None),
-                                "segundos": r.segundos, "pasos": float(r.pasos), "tokens": float(r.tokens)})
+            mlflow.log_metrics({"correcto": float(bool(correcto)), "escalado": float(r.salida_de_escape),
+                                "segundos": r.segundos, "pasos": float(r.pasos), "tokens_entrada": float(r.tokens_entrada),
+                                "tokens_salida": float(r.tokens_salida), "costo_usd": float(r.costo_usd or 0)})
             mlflow.end_run()
 
     metricas = calcular_metricas(resultados)
     run_id = None
     if usar_mlflow:
-        mlflow.log_metrics({k: float(v) for k, v in metricas.items()})
+        mlflow.log_metrics({k: float(v) for k, v in metricas.items() if isinstance(v, (int, float))})
         run_id = corrida.info.run_id
     ui = f"http://localhost:{os.environ.get('MLFLOW_HOST_PORT', '5000')}"
     reporte = generar_reporte(resultados, metricas, modo=modo, modelos=modelos, run_id=run_id, mlflow_ui=ui)
     salida = Path(args.salida)
     salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(reporte, encoding="utf-8")
-    datos = {"prefijo": prefijo, "modo": modo, "modelos": modelos, "metricas": metricas,
-             "resultados": [asdict(r) for r in resultados]}
+    datos = {"prefijo": prefijo, "modo": modo, "modelos": modelos, "precios_usd_por_token": precios,
+             "metricas": metricas, "resultados": [asdict(r) for r in resultados]}
     salida.with_name("evaluacion_casos.json").write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     if usar_mlflow:
         try:

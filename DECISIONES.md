@@ -92,8 +92,31 @@ motivación y las alternativas descartadas. Formato breve tipo ADR.
 - Evasión de marcas con separadores ("Forti Gate") y criterio invertido en "tiempo de respuesta de soporte".
   Ambos corregidos en `mcp_server/herramientas.py` con pruebas de regresión.
 
+### D-16 · Integración real con OpenRouter: unidades y límites
+- `ChatOpenRouter` recibe el *timeout* en **milisegundos** (SDK `timeout_ms`); se le pasaban segundos (120), cada
+  intento expiraba a los 120 ms y el SDK reintentaba errores de conexión hasta 1 hora. Ahora se convierte y hay
+  prueba de regresión.
+- Sin `max_tokens`, OpenRouter reserva el máximo del modelo (65 536 tokens) por llamada y la rechaza si el saldo no lo
+  cubre. Se fija `LLM_MAX_TOKENS=4096` (configurable en `.env`).
+- `anthropic/claude-3.5-sonnet` ya no está disponible en OpenRouter: `MODELO_PRINCIPAL` por defecto pasa a
+  `anthropic/claude-sonnet-5.5`; el auditor sigue siendo `openai/gpt-4o-mini` (otro proveedor, validación cruzada).
+
+### D-17 · Pruebas reales de OpenRouter solo bajo demanda
+- Consumen créditos: se omiten salvo `pytest -m openrouter`. Además, un escape causado por un **fallo técnico** del
+  LLM (cuota, red, contrato inválido) ya no cuenta como éxito: la prueba exige que la bitácora registre el modelo
+  real y tokens > 0. (Antes, dos pruebas "pasaban" porque el escape por fallo técnico era un resultado aceptado.)
+
+### D-18 · Suite de 24 casos y solidez estadística
+- 12 especificaciones (8 con marcas ocultas, 4 con códigos capciosos) y 12 ofertas (3 exactas, 3 superiores,
+  4 incumplidas, 2 que deben activar la Salida de Escape).
+- La métrica (a) se reporta con el límite superior exacto de Clopper-Pearson al 95 %. Con 12 dictámenes y 0 errores
+  el límite es 2.2 de cada 10: **para demostrar ≤ 0.5 de cada 10 se necesitan ≥ 59 dictámenes sin error**. La suite
+  confirma la tendencia, pero la afirmación estadística requiere ampliar con expedientes históricos.
+
 ## Pendientes conocidos
-- Ejecutar `scripts/evaluar_calidad_mlflow.py --llm openrouter` y `pytest -m openrouter` con una API key real.
+- **Saldo en OpenRouter**: la cuenta tiene `total_credits = 0` (el tope de USD 100 de la key es un límite de gasto, no
+  saldo). Con créditos: `pytest -m openrouter`, `evaluar_calidad_mlflow.py --llm openrouter` y
+  `auditoria_e2e.py --llm openrouter`.
 - Validar códigos de insumo y renglones contra el Catálogo de Insumos de Guatecompras y el Manual del MINFIN.
 - Autenticación institucional (SSO) en lugar de la clave compartida del Director.
 - Checkpointer persistente de LangGraph si se requiere reanudar el mismo hilo tras reinicios.
