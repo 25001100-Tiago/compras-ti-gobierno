@@ -1,0 +1,33 @@
+# 2026-11-15T23:06:55-06:00 — Verificación en vivo Fase 4 (a través del proxy Vite :5173 → backend)
+## 1. POST /api/expedientes (multipart, PDF generado)
+{"expediente_id": 7, "oferta_id": null, "codigo_expediente": "EXP-2026-E88836", "estado": "RECIBIDO", "evento_publicado": true, "caracteres_extraidos": 180, "url_stream": "/api/expedientes/7/stream"}
+## 2. Worker consumió EXPEDIENTE_RECIBIDO (sin API key: solo recepción)
+estado= EN_PROCESO_AGENTES pasos_oficio= <!-- pagina 1 -->
+
+Oficio DTI-900-2026: se solicitan 2 firew
+## 3. Agentes (LLM simulado) ejecutan el grafo de especificación sobre el mismo expediente
+grafo: PENDIENTE_REVISION_HUMANA
+## 4. SSE /api/expedientes/7/stream (3 s)
+id: 1	event: paso
+id: 2	event: paso
+id: 3	event: paso
+id: 4	event: paso
+id: 5	event: paso
+id: 6	event: paso
+id: 7	event: paso
+id: 8	event: paso
+id: 9	event: paso
+event: estado	event: fin
+## 5. Bandeja del Director
+[('EXP-2026-E88836', 'PENDIENTE_REVISION_DIRECTOR')]
+## 6. POST revision-director sin clave / con clave
+sin clave -> HTTP 403
+{"expediente_id": 7, "oferta_id": null, "accion": "aprobar_y_firmar", "estado": "APROBADO_Y_FIRMADO", "hash_bitacora": "7965efd861f821405aed9ef4617011255f33d6e56f40a64c778a46a0f6f3abce", "hash_firma_director": "08f79eab60c3f3901a85c6bb80da79795a7fc1e0eb417a2afa2d49407765137e", "integridad_bitacora": true, "evento_publicado": true, "url_descarga": "/api/expedientes/7/especificacion.docx"}
+## 7. Descarga del Word oficial
+HTTP 200 application/vnd.openxmlformats-officedocument.wordprocessingml.document 38882 bytes
+titulo: ESPECIFICACIÓN TÉCNICA
+insumo 72001: True | marca FortiGate: False | borrador: False
+## 8. Integridad final
+integridad= True pasos= ['orquestador', 'agente_orquestador', 'agente_experto_ciberseguridad', 'agente_gestor_insumos', 'agente_auditor_compras', 'agente_experto_ciberseguridad', 'agente_gestor_insumos', 'agente_auditor_compras', 'agente_revisor_final', 'director_ti']
+## 9. Frontend
+GET / -> HTTP 200

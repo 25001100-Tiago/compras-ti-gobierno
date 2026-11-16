@@ -111,26 +111,44 @@ def crear_nodo_pausa_director(deps: Dependencias, *, grafo: str, ambito: Literal
             "instruccion": "Reanudar con DecisionDirector(aprobado, nombre_director, observaciones).",
         })
         decision = DecisionDirector.model_validate(crudo)
-        ahora = timezone.now()
-        ultimo_hash = estado.get("hashes_bitacora", [""])[-1]
-        hash_firma = hashlib.sha256(
-            f"{ultimo_hash}{decision.nombre_director}{ahora.isoformat()}".encode()
-        ).hexdigest() if decision.aprobado else ""
-        if ambito == "expediente":
-            ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(
-                aprobado_por_director=decision.aprobado,
-                fecha_firma_director=ahora if decision.aprobado else None,
-                hash_firma_director=hash_firma,
-                estado=ExpedienteCompra.Estado.APROBADO_Y_FIRMADO if decision.aprobado
-                else ExpedienteCompra.Estado.OBSERVADO_POR_DIRECTOR,
-            )
-        else:
-            EvaluacionOferta.objects.filter(pk=estado["oferta_id"]).update(aprobado_por_director=decision.aprobado)
-        estado_flujo = "APROBADO_Y_FIRMADO" if decision.aprobado else "OBSERVADO_POR_DIRECTOR"
-        salida = {**decision.model_dump(), "hash_firma_director": hash_firma, "estado_flujo": estado_flujo}
-        return salida, {"decision_director": salida, "estado_flujo": estado_flujo}
+        salida = aplicar_decision_director(
+            expediente_id=estado["expediente_id"],
+            oferta_id=estado.get("oferta_id") if ambito == "oferta" else None,
+            decision=decision,
+            ultimo_hash=(estado.get("hashes_bitacora") or [""])[-1],
+        )
+        return salida, {"decision_director": salida, "estado_flujo": salida["estado_flujo"]}
 
     return pausa_revision_humana
+
+
+def aplicar_decision_director(*, expediente_id: int, oferta_id: Optional[int], decision: DecisionDirector,
+                              ultimo_hash: str) -> dict:
+    """Aplica la decisión humana del Director de TI (usada por el grafo reanudado y por la API).
+
+    - Especificación (``oferta_id`` None): aprobar ⇒ ``APROBADO_Y_FIRMADO`` con hash de firma;
+      solicitar corrección ⇒ ``OBSERVADO_POR_DIRECTOR``.
+    - Dictamen (``oferta_id``): marca ``aprobado_por_director`` en la oferta.
+
+    No escribe en bitácora: quien la invoca registra el paso ``director_ti``.
+    """
+    ahora = timezone.now()
+    hash_firma = hashlib.sha256(
+        f"{ultimo_hash}{decision.nombre_director}{ahora.isoformat()}".encode()
+    ).hexdigest() if decision.aprobado else ""
+    if oferta_id is None:
+        ExpedienteCompra.objects.filter(pk=expediente_id).update(
+            aprobado_por_director=decision.aprobado,
+            fecha_firma_director=ahora if decision.aprobado else None,
+            hash_firma_director=hash_firma,
+            estado=ExpedienteCompra.Estado.APROBADO_Y_FIRMADO if decision.aprobado
+            else ExpedienteCompra.Estado.OBSERVADO_POR_DIRECTOR,
+        )
+    else:
+        EvaluacionOferta.objects.filter(pk=oferta_id).update(aprobado_por_director=decision.aprobado)
+    estado_flujo = "APROBADO_Y_FIRMADO" if decision.aprobado else "OBSERVADO_POR_DIRECTOR"
+    return {**decision.model_dump(), "oferta_id": oferta_id, "hash_firma_director": hash_firma,
+            "fecha": ahora.isoformat(), "estado_flujo": estado_flujo}
 
 
 def crear_nodo_escape(deps: Dependencias, *, grafo: str, ambito: Literal["expediente", "oferta"]):

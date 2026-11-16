@@ -1,50 +1,74 @@
 import { useEffect, useState } from "react";
+import { api } from "./api";
+import { BandejaDirector } from "./pantallas/BandejaDirector";
+import { MonitorMultiagente } from "./pantallas/MonitorMultiagente";
+import { NuevoProceso } from "./pantallas/NuevoProceso";
 
-type Health = {
-  status: string;
-  base_datos: string;
-  insumos: number;
-  precedentes: number;
-};
+type Pantalla = "nuevo" | "monitor" | "bandeja";
+
+const PANTALLAS: { id: Pantalla; numero: number; titulo: string }[] = [
+  { id: "nuevo", numero: 1, titulo: "Nuevo proceso" },
+  { id: "monitor", numero: 2, titulo: "Monitor multiagente" },
+  { id: "bandeja", numero: 3, titulo: "Revisión y firma del Director" },
+];
 
 export default function App() {
-  const [health, setHealth] = useState<Health | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [pantalla, setPantalla] = useState<Pantalla>("nuevo");
+  const [expedienteId, setExpedienteId] = useState<number | null>(null);
+  const [backendOk, setBackendOk] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setHealth)
-      .catch((e: Error) => setError(e.message));
+    api.salud().then(() => setBackendOk(true)).catch(() => setBackendOk(false));
   }, []);
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white px-6 py-4">
-        <h1 className="text-xl font-semibold">Compras TI — Especificaciones y Dictámenes</h1>
-        <p className="text-sm text-slate-600">Departamento de Tecnologías de la Información</p>
+    <div className="min-h-screen bg-slate-100 text-slate-900">
+      <header className="bg-blue-950 text-white">
+        <div className="h-1 bg-gradient-to-r from-sky-400 via-white to-sky-400" />
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-4">
+          <div>
+            <p className="text-[11px] font-medium tracking-[0.2em] text-sky-200 uppercase">Gobierno de Guatemala · Dirección de Tecnologías de la Información</p>
+            <h1 className="text-xl font-semibold">Compras TI — Especificaciones Técnicas y Dictámenes</h1>
+          </div>
+          <span className="flex items-center gap-2 text-xs text-sky-100">
+            <span className={`h-2 w-2 rounded-full ${backendOk ? "bg-emerald-400" : backendOk === false ? "bg-red-400" : "bg-slate-400"}`} />
+            {backendOk ? "Sistema en línea" : backendOk === false ? "Backend no disponible" : "Verificando…"}
+          </span>
+        </div>
+        <nav className="mx-auto flex max-w-7xl gap-1 px-6" aria-label="Pantallas">
+          {PANTALLAS.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => setPantalla(p.id)}
+              aria-current={pantalla === p.id ? "page" : undefined}
+              className={`rounded-t-md px-4 py-2.5 text-sm font-medium transition ${
+                pantalla === p.id ? "bg-slate-100 text-blue-950" : "text-sky-100 hover:bg-blue-900"
+              }`}
+            >
+              <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-400/20 text-xs">{p.numero}</span>
+              {p.titulo}
+            </button>
+          ))}
+        </nav>
       </header>
-      <section className="mx-auto max-w-3xl p-6">
-        <h2 className="mb-3 text-lg font-medium">Estado del sistema</h2>
-        {error && <p className="rounded bg-red-50 p-3 text-red-700">Backend no disponible: {error}</p>}
-        {!error && !health && <p className="text-slate-500">Consultando…</p>}
-        {health && (
-          <dl className="grid grid-cols-3 gap-4">
-            <div className="rounded border bg-white p-4">
-              <dt className="text-sm text-slate-500">Estado</dt>
-              <dd className="text-2xl font-semibold">{health.status}</dd>
-            </div>
-            <div className="rounded border bg-white p-4">
-              <dt className="text-sm text-slate-500">Insumos</dt>
-              <dd className="text-2xl font-semibold">{health.insumos}</dd>
-            </div>
-            <div className="rounded border bg-white p-4">
-              <dt className="text-sm text-slate-500">Precedentes RAG</dt>
-              <dd className="text-2xl font-semibold">{health.precedentes}</dd>
-            </div>
-          </dl>
+
+      <main className="mx-auto max-w-7xl px-6 py-8">
+        {pantalla === "nuevo" && (
+          <NuevoProceso
+            alCrear={(id) => {
+              setExpedienteId(id);
+              setPantalla("monitor");
+            }}
+          />
         )}
-      </section>
-    </main>
+        {pantalla === "monitor" && <MonitorMultiagente expedienteId={expedienteId} alSeleccionar={setExpedienteId} />}
+        {pantalla === "bandeja" && <BandejaDirector expedienteInicial={expedienteId} />}
+      </main>
+
+      <footer className="mx-auto max-w-7xl px-6 pb-8 text-xs text-slate-500">
+        Los agentes de IA producen borradores; todo documento oficial requiere revisión y firma del Director de TI.
+        Cada paso queda registrado en una bitácora encadenada con SHA-256.
+      </footer>
+    </div>
   );
 }

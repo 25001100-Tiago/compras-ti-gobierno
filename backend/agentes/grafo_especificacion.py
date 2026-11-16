@@ -225,16 +225,27 @@ def construir_grafo_especificacion(deps: Dependencias, checkpointer=None):
 
 
 def ejecutar_grafo_especificacion(expediente: ExpedienteCompra, deps: Dependencias | None = None,
-                                  checkpointer=None) -> EjecucionGrafo:
-    """Ejecuta el grafo hasta la pausa de revisión humana (o la salida de escape)."""
+                                  checkpointer=None, observaciones_director: str = "") -> EjecucionGrafo:
+    """Ejecuta el grafo hasta la pausa de revisión humana (o la salida de escape).
+
+    ``observaciones_director``: correcciones solicitadas por el Director; el experto las recibe como
+    observaciones obligatorias desde el primer borrador.
+    """
+    import uuid
+
     deps = deps or Dependencias.produccion()
     with transaction.atomic():
-        ExpedienteCompra.objects.filter(pk=expediente.pk).update(estado=ExpedienteCompra.Estado.EN_PROCESO_AGENTES)
+        ExpedienteCompra.objects.filter(pk=expediente.pk).update(
+            estado=ExpedienteCompra.Estado.EN_PROCESO_AGENTES, salida_de_escape_activa=False, motivo_salida_escape="",
+        )
     grafo = construir_grafo_especificacion(deps, checkpointer)
+    observaciones = [f"Corrección solicitada por el Director de TI: {observaciones_director}"] if observaciones_director else []
     estado_inicial = {
         "expediente_id": expediente.pk, "codigo_expediente": expediente.codigo_expediente,
         "unidad_requirente": expediente.unidad_requirente, "oficio": expediente.oficio_solicitud_texto,
         "ciclo_reredaccion": 0, "salida_de_escape": False, "hashes_bitacora": [], "tokens_totales": 0,
+        "observaciones_auditoria": observaciones,
     }
-    return ejecutar(grafo, estado_inicial, nombre=GRAFO, thread_id=f"especificacion-{expediente.pk}",
+    return ejecutar(grafo, estado_inicial, nombre=GRAFO,
+                    thread_id=f"especificacion-{expediente.pk}-{uuid.uuid4().hex[:8]}",
                     etiquetas={"codigo_expediente": expediente.codigo_expediente})

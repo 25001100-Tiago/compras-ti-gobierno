@@ -63,6 +63,8 @@ Módulos clave:
 | `backend/agentes/infraestructura.py` | `ChatOpenRouter`, cliente MCP, publicador Kafka, MLflow autolog, `instrumentar` (bitácora + evento por nodo) |
 | `backend/agentes/grafo_especificacion.py` | Orquestador → Experto (×4) → Gestor de insumos → Auditor anti-sesgo (≤ 2 re-redacciones) → Revisor final → pausa |
 | `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada) → Revisor final → pausa |
+| `backend/api/endpoints.py` | API Ninja: carga de oficios/ofertas → Kafka, consulta, bitácora, SSE `/stream`, `revision-director` (cabecera `X-Director-Token`), descargas `.docx` |
+| `frontend/src/pantallas/` | Nuevo Proceso · Monitor Multiagente (SSE, 4 fases) · Bandeja de Revisión y Firma del Director |
 | `backend/agentes/comun.py` | Revisor final (Proxy DTI), pausa `interrupt` para el Director, Salida de Escape, ejecución/reanudación |
 
 Herramientas MCP: `buscar_codigo_insumo`, `auditar_sesgo_y_marcas`, `consultar_plantillas_rag`,

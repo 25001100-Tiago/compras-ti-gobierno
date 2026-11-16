@@ -205,5 +205,7 @@ def ejecutar_grafo_dictamen(oferta: EvaluacionOferta, deps: Dependencias | None 
         "especificacion": expediente.borrador_especificacion_json or {},
         "salida_de_escape": False, "hashes_bitacora": [], "tokens_totales": 0,
     }
-    return ejecutar(grafo, estado_inicial, nombre=GRAFO, thread_id=f"dictamen-{oferta.pk}",
+    import uuid
+
+    return ejecutar(grafo, estado_inicial, nombre=GRAFO, thread_id=f"dictamen-{oferta.pk}-{uuid.uuid4().hex[:8]}",
                     etiquetas={"codigo_expediente": expediente.codigo_expediente, "proveedor": oferta.nombre_proveedor})

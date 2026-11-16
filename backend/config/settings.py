@@ -117,6 +117,12 @@ AGENTES_KAFKA_HABILITADO = os.environ.get("AGENTES_KAFKA_HABILITADO", "1") == "1
 # El agent-worker lo activa: al recibir un expediente ejecuta el grafo de especificación.
 AGENTES_AUTO_EJECUTAR = os.environ.get("AGENTES_AUTO_EJECUTAR", "0") == "1"
 
+# --- API y gobernanza humana (Fase 4) ---
+# Clave que el Director de TI presenta (cabecera X-Director-Token) para aprobar/firmar. Vacía ⇒ firma deshabilitada.
+DIRECTOR_TOKEN = os.environ.get("DIRECTOR_TOKEN", "")
+MAX_TAMANO_ARCHIVO_MB = int(os.environ.get("MAX_TAMANO_ARCHIVO_MB", "20"))
+SSE_INTERVALO_SEGUNDOS = float(os.environ.get("SSE_INTERVALO_SEGUNDOS", "1.0"))
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

@@ -67,7 +67,9 @@ def _manejar_generar_especificacion(evento: dict[str, Any]) -> dict[str, Any]:
     if not openrouter_configurado():
         return {"ignorado": True, "motivo": "OPENROUTER_API_KEY no configurada"}
     expediente = ExpedienteCompra.objects.get(pk=evento["expediente_id"])
-    return _resumen_ejecucion(ejecutar_grafo_especificacion(expediente))
+    return _resumen_ejecucion(
+        ejecutar_grafo_especificacion(expediente, observaciones_director=evento.get("observaciones_director", ""))
+    )
 
 
 def _manejar_evaluar_oferta(evento: dict[str, Any]) -> dict[str, Any]:

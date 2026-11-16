@@ -37,6 +37,21 @@ El flujo se pausa (`interrupt`) en `PENDIENTE_REVISION_HUMANA` hasta la decisió
 docker compose run --rm -e MCP_URL=http://mcp-server:8765/mcp backend python scripts/demo_flujo_multiagente.py
 ```
 
+## API y frontend ejecutivo (Fase 4)
+
+| Método y ruta | Uso |
+|---|---|
+| `POST /api/expedientes` | Oficio (PDF/DOCX/TXT o texto) → evento Kafka del flujo de Especificación |
+| `POST /api/ofertas` | Oferta sobre especificación firmada → evento Kafka del flujo de Dictamen |
+| `GET /api/expedientes[?bandeja=true]`, `GET /api/expedientes/{id}` | Consulta; `bandeja` = pendientes del Director |
+| `GET /api/expedientes/{id}/bitacora` | Pasos con hashes SHA-256 e integridad de la cadena |
+| `GET /api/expedientes/{id}/stream` | Server-Sent Events (`paso`, `estado`, `fin`; reconexión con `Last-Event-ID`) |
+| `POST /api/expedientes/{id}/revision-director` | `aprobar_y_firmar` / `solicitar_correccion` (cabecera `X-Director-Token` = `DIRECTOR_TOKEN` de `.env`) |
+| `GET /api/expedientes/{id}/especificacion.docx`, `GET /api/ofertas/{id}/dictamen.docx` | Word oficial (solo firmado) |
+
+El frontend (`http://localhost:5173`) tiene tres pantallas: **Nuevo Proceso**, **Monitor Multiagente en Vivo**
+y **Bandeja de Revisión y Firma del Director de TI**.
+
 ## Pruebas
 
 ```bash

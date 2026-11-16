@@ -9,4 +9,7 @@ Salidas de pruebas y verificaciones de cada fase, generadas por los scripts del 
 | `fase2_pytest.txt` | Ejecución de `pytest` de la Fase 2 (extractor, exportador, herramientas MCP) |
 | `fase2_docling_y_mcp_http.txt` | Extracción con docling (imagen opcional) y llamadas reales al servidor MCP por HTTP |
 | `fase3_pytest.txt` | Suite completa con `tests/test_flujo_multiagente.py` (modo mock; las pruebas reales de OpenRouter se omiten sin API key) |
+| `fase4_pytest.txt` | Suite completa incluida `tests/test_api_endpoints.py` (integración de la API Ninja) |
+| `fase4_frontend_build.txt` | `tsc --noEmit && vite build` sin errores |
+| `fase4_verificacion_en_vivo.txt` | Recorrido por el proxy del frontend: carga de PDF → Kafka → agentes → SSE → firma → descarga `.docx` |
 | `fase3_demo_e2e.txt` | Grafos ejecutados contra el stack real: herramientas por MCP HTTP, eventos en Kafka `eventos-compras-ti` y corridas/trazas en MLflow |

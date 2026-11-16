@@ -125,6 +125,7 @@ class EvaluacionOferta(models.Model):
     nombre_proveedor = models.CharField(max_length=255)
     nit_proveedor = models.CharField(max_length=20)
     monto_ofertado_gtq = models.DecimalField(max_digits=14, decimal_places=2)
+    archivo_oferta = models.FileField(upload_to="ofertas/%Y/", null=True, blank=True)
     texto_oferta_extraido = models.TextField(blank=True)
     matriz_evaluacion_json = models.JSONField(default=list, blank=True)
     dictamen_binario = models.CharField(
