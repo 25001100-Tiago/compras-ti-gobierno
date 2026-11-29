@@ -6,13 +6,32 @@ from .models import (
     DocumentoPrecedenteRAG,
     EvaluacionOferta,
     ExpedienteCompra,
+    Rol,
+    Usuario,
 )
+
+
+@admin.register(Rol)
+class RolAdmin(admin.ModelAdmin):
+    list_display = ("codigo", "nombre", "es_sistema")
+    readonly_fields = ("es_sistema",)
+
+
+@admin.register(Usuario)
+class UsuarioAdmin(admin.ModelAdmin):
+    """Las contraseñas se gestionan por la API (``PUT /api/usuarios/{id}``); aquí no se muestran."""
+
+    list_display = ("username", "nombre_completo", "rol", "activo", "ultimo_acceso")
+    list_filter = ("rol", "activo")
+    search_fields = ("username", "nombre_completo", "email")
+    exclude = ("password",)
+    readonly_fields = ("ultimo_acceso",)
 
 
 @admin.register(CatalogoInsumo)
 class CatalogoInsumoAdmin(admin.ModelAdmin):
-    list_display = ("codigo_insumo", "nombre", "renglon_presupuestario", "area_tecnica")
-    list_filter = ("area_tecnica", "renglon_presupuestario")
+    list_display = ("codigo_insumo", "nombre", "renglon_presupuestario", "area_tecnica", "categoria_compra", "activo")
+    list_filter = ("area_tecnica", "categoria_compra", "activo", "renglon_presupuestario")
     search_fields = ("codigo_insumo", "nombre", "descripcion_tecnica")
     exclude = ("embedding",)
 

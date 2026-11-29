@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
-  api, type Bitacora, type ExpedienteDetalle, type ExpedienteResumen, type Oferta, type RevisionDirectorOut,
+  api, conToken, sesionActual, type Bitacora, type ExpedienteDetalle, type ExpedienteResumen, type Oferta,
+  type RevisionDirectorOut,
 } from "../api";
 import { BitacoraVisor } from "../componentes/BitacoraVisor";
 import { Alerta, Boton, Campo, Insignia, InsigniaEstado, Tarjeta, claseCampo } from "../componentes/ui";
@@ -272,16 +273,17 @@ function PanelFirma({ detalle, oferta, integridad, alDecidir }: {
 
   const urlFirmado = oferta ? oferta.url_dictamen_docx : detalle.url_especificacion_docx;
   const enEscape = oferta ? oferta.salida_de_escape_activa : detalle.salida_de_escape_activa;
-  const listo = oferta ? oferta.pendiente_director : detalle.estado === "PENDIENTE_REVISION_DIRECTOR";
+  // v2: la especificación recibe el Vo.Bo. del Director solo después de la firma técnica del analista de TI.
+  const listo = oferta ? oferta.pendiente_director : detalle.estado === "pendiente_visto_bueno";
   const puedeFirmar = listo && !enEscape && integridad;
+  const rol = sesionActual()?.usuario.rol;
+  const pendienteFirmaTecnica = !oferta && ["PENDIENTE_REVISION_DIRECTOR", "en_revision"].includes(detalle.estado);
 
-  const decidir = async (accion: "aprobar_y_firmar" | "solicitar_correccion") => {
+  const firmarTecnicamente = async () => {
     setEnviando(true);
     setError(null);
     try {
-      const r = await api.revisionDirector(detalle.id, { accion, nombre_director: nombre, observaciones, oferta_id: oferta?.id ?? null }, clave);
-      setResultado(r);
-      if (r.url_descarga) window.location.assign(r.url_descarga);
+      await api.firmarExpediente(detalle.id);
       alDecidir();
     } catch (e) {
       setError((e as Error).message);
@@ -290,11 +292,40 @@ function PanelFirma({ detalle, oferta, integridad, alDecidir }: {
     }
   };
 
+  const decidir = async (accion: "aprobar_y_firmar" | "solicitar_correccion") => {
+    setEnviando(true);
+    setError(null);
+    try {
+      const r = await api.revisionDirector(detalle.id, { accion, nombre_director: nombre, observaciones, oferta_id: oferta?.id ?? null }, clave);
+      setResultado(r);
+      if (r.url_descarga) window.location.assign(conToken(r.url_descarga));
+      alDecidir();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  if (pendienteFirmaTecnica && rol === "analista_ti") {
+    return (
+      <Tarjeta titulo="Firma técnica del Analista de TI — Especificación técnica">
+        {detalle.estado === "en_revision" && (
+          <div className="mb-4"><Alerta tono="aviso" titulo="Devuelto por el Director de TI">{detalle.observaciones_visto_bueno}</Alerta></div>
+        )}
+        <Boton disabled={enviando || enEscape || !integridad} onClick={firmarTecnicamente}>
+          ✓ Firmar técnicamente y enviar a Vo.Bo. del Director
+        </Boton>
+        {error && <div className="mt-4"><Alerta tono="error" titulo="No se registró la firma">{error}</Alerta></div>}
+      </Tarjeta>
+    );
+  }
+
   return (
     <Tarjeta titulo={`Revisión y firma del Director de TI — ${oferta ? "Dictamen técnico" : "Especificación técnica"}`}>
       {urlFirmado ? (
         <Alerta tono="exito" titulo="Documento aprobado y firmado">
-          <a className="font-semibold underline" href={urlFirmado}>Descargar Word oficial (.docx)</a>
+          <a className="font-semibold underline" href={conToken(urlFirmado)}>Descargar Word oficial (.docx)</a>
         </Alerta>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -311,7 +342,9 @@ function PanelFirma({ detalle, oferta, integridad, alDecidir }: {
           </div>
           {!integridad && <div className="md:col-span-2"><Alerta tono="error" titulo="La bitácora no es íntegra: la firma está bloqueada." /></div>}
           {!listo && !enEscape && (
-            <div className="md:col-span-2"><Alerta tono="info" titulo="El documento todavía no está listo para firma (los agentes siguen trabajando o ya fue observado)." /></div>
+            <div className="md:col-span-2"><Alerta tono="info" titulo={pendienteFirmaTecnica
+              ? "Pendiente de la firma técnica del Analista de TI: el Vo.Bo. procede después de esa firma."
+              : "El documento todavía no está listo para firma (los agentes siguen trabajando o ya fue observado)."} /></div>
           )}
           <div className="flex flex-wrap gap-3 md:col-span-2">
             <Boton disabled={!puedeFirmar || enviando || nombre.trim().length < 3 || !clave} onClick={() => decidir("aprobar_y_firmar")}>

@@ -16,6 +16,10 @@ ORQUESTADOR = _BASE + (
     "almacenamiento, redes, Wi-Fi, IaaS, respaldo), desarrollo_software (desarrollo a la medida, licencias de "
     "plataformas, ofimática, sistemas operativos, contenedores), soporte_hardware (computadoras, portátiles, "
     "monitores, impresoras, UPS, mantenimiento). Resume el bien o servicio con lenguaje genérico (sin marcas). "
+    "Indica además categoria_compra: equipo_computo (computadoras, servidores, firewalls, switches, impresoras, UPS), "
+    "accesorios (periféricos: monitores, teclados, mouse, cables, llaves de seguridad), software_licencias "
+    "(licencias, suscripciones, certificados digitales) o desarrollo_servicios (desarrollo a la medida, "
+    "mantenimiento, consultoría, servicios gestionados o en la nube). "
     "Si el oficio mezcla áreas sin un objeto principal claro o no describe qué se necesita, activa la salida de escape."
 )
 

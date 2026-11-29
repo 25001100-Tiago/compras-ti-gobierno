@@ -5,6 +5,7 @@ import hashlib
 import json
 from typing import Any
 
+from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from pgvector.django import VectorField
@@ -20,6 +21,82 @@ class AreaTecnica(models.TextChoices):
     SOPORTE_HARDWARE = "soporte_hardware", "Soporte y hardware"
 
 
+class CategoriaCompra(models.TextChoices):
+    """Categoría de la compra: determina si el código de insumo es obligatorio (regla condicional v2)."""
+
+    EQUIPO_COMPUTO = "equipo_computo", "Equipo de cómputo"
+    ACCESORIOS = "accesorios", "Accesorios"
+    SOFTWARE_LICENCIAS = "software_licencias", "Software y licencias"
+    DESARROLLO_SERVICIOS = "desarrollo_servicios", "Desarrollo y servicios"
+
+
+CATEGORIAS_CODIGO_OPCIONAL = frozenset({CategoriaCompra.SOFTWARE_LICENCIAS, CategoriaCompra.DESARROLLO_SERVICIOS})
+
+
+def codigo_insumo_obligatorio(categoria: str | None) -> bool:
+    """Hardware (equipo de cómputo, accesorios) ⇒ obligatorio; software y servicios ⇒ opcional.
+
+    Una categoría vacía o desconocida se trata como obligatoria (criterio conservador: es preferible
+    exigir el código que omitirlo por error).
+    """
+    return (categoria or "") not in CATEGORIAS_CODIGO_OPCIONAL
+
+
+# =========================================================================== RBAC (v2)
+class Rol(models.Model):
+    """Rol del sistema con su lista de permisos (códigos ``recurso.accion``)."""
+
+    codigo = models.CharField(max_length=32, unique=True)
+    nombre = models.CharField(max_length=100)
+    descripcion = models.TextField(blank=True)
+    permisos = models.JSONField(default=list, blank=True)
+    es_sistema = models.BooleanField(default=False, help_text="Rol base: no se elimina ni cambia sus permisos.")
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "roles"
+        ordering = ["codigo"]
+        verbose_name = "rol"
+        verbose_name_plural = "roles"
+
+    def __str__(self) -> str:
+        return self.codigo
+
+
+class Usuario(models.Model):
+    """Usuario de la API (autenticación JWT). Independiente de ``auth.User`` (que solo usa el admin)."""
+
+    username = models.CharField(max_length=64, unique=True)
+    nombre_completo = models.CharField(max_length=255)
+    email = models.EmailField(blank=True)
+    password = models.CharField(max_length=128)
+    rol = models.ForeignKey(Rol, on_delete=models.PROTECT, related_name="usuarios")
+    activo = models.BooleanField(default=True, db_index=True)
+    ultimo_acceso = models.DateTimeField(null=True, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "usuarios"
+        ordering = ["username"]
+        verbose_name = "usuario"
+        verbose_name_plural = "usuarios"
+
+    def __str__(self) -> str:
+        return self.username
+
+    def set_password(self, crudo: str) -> None:
+        self.password = make_password(crudo)
+
+    def check_password(self, crudo: str) -> bool:
+        return bool(self.password) and check_password(crudo, self.password)
+
+    def tiene_permiso(self, *permisos: str) -> bool:
+        """True si el rol concede al menos uno de los permisos indicados."""
+        concedidos = set(self.rol.permisos or [])
+        return any(p in concedidos for p in permisos)
+
+
 class CatalogoInsumo(models.Model):
     """Insumo del Catálogo Nacional de Insumos (Guatecompras) aplicable a compras de TI."""
 
@@ -27,8 +104,10 @@ class CatalogoInsumo(models.Model):
     nombre = models.CharField(max_length=255)
     renglon_presupuestario = models.CharField(max_length=8)
     area_tecnica = models.CharField(max_length=32, choices=AreaTecnica.choices, db_index=True)
+    categoria_compra = models.CharField(max_length=32, choices=CategoriaCompra.choices, blank=True, db_index=True)
     descripcion_tecnica = models.TextField()
     atributos_obligatorios = models.JSONField(default=dict, blank=True)
+    activo = models.BooleanField(default=True, db_index=True, help_text="Baja lógica: no se ofrece en búsquedas.")
     embedding = VectorField(dimensions=DIMENSION_EMBEDDING, null=True, blank=True)
 
     class Meta:
@@ -73,15 +152,35 @@ class ExpedienteCompra(models.Model):
         OBSERVADO_POR_DIRECTOR = "OBSERVADO_POR_DIRECTOR", "Observado por el Director"
         APROBADO_Y_FIRMADO = "APROBADO_Y_FIRMADO", "Aprobado y firmado"
         ESCAPE_HUMANO = "ESCAPE_HUMANO", "Escalado a revisión humana (salida de escape)"
+        # v2 — flujo Firma técnica (analista_ti) → Visto Bueno (directordti)
+        PENDIENTE_VISTO_BUENO = "pendiente_visto_bueno", "Firmado por analista, pendiente de Vo.Bo. del Director"
+        APROBADO = "aprobado", "Aprobado con Vo.Bo. del Director"
+        EN_REVISION = "en_revision", "Devuelto por el Director con observaciones"
 
     codigo_expediente = models.CharField(max_length=32, unique=True)
     unidad_requirente = models.CharField(max_length=255)
     oficio_solicitud_texto = models.TextField()
     archivo_oficio = models.FileField(upload_to="oficios/%Y/", null=True, blank=True)
     area_tecnica = models.CharField(max_length=32, choices=AreaTecnica.choices, blank=True)
+    categoria_compra = models.CharField(max_length=32, choices=CategoriaCompra.choices, blank=True)
     insumo_asignado = models.ForeignKey(
         CatalogoInsumo, null=True, blank=True, on_delete=models.PROTECT, related_name="expedientes"
     )
+    creado_por = models.ForeignKey(
+        Usuario, null=True, blank=True, on_delete=models.PROTECT, related_name="expedientes_creados"
+    )
+    # Firma técnica del analista de TI
+    firmado_por = models.ForeignKey(
+        Usuario, null=True, blank=True, on_delete=models.PROTECT, related_name="expedientes_firmados"
+    )
+    fecha_firma = models.DateTimeField(null=True, blank=True)
+    hash_firma = models.CharField(max_length=64, blank=True)
+    # Visto Bueno del Director de TI
+    visto_bueno_por = models.ForeignKey(
+        Usuario, null=True, blank=True, on_delete=models.PROTECT, related_name="expedientes_visto_bueno"
+    )
+    fecha_visto_bueno = models.DateTimeField(null=True, blank=True)
+    observaciones_visto_bueno = models.TextField(blank=True)
     borrador_especificacion_json = models.JSONField(default=dict, blank=True)
     auditoria_antisesgo_aprobada = models.BooleanField(default=False)
     observaciones_antisesgo = models.JSONField(default=list, blank=True)
@@ -101,6 +200,10 @@ class ExpedienteCompra(models.Model):
 
     def __str__(self) -> str:
         return f"{self.codigo_expediente} ({self.get_estado_display()})"
+
+    @property
+    def codigo_insumo_obligatorio(self) -> bool:
+        return codigo_insumo_obligatorio(self.categoria_compra)
 
 
 class EvaluacionOferta(models.Model):
@@ -204,6 +307,11 @@ class BitacoraGobernanza(models.Model):
     tokens_entrada = models.IntegerField(default=0)
     tokens_salida = models.IntegerField(default=0)
     latencia_ms = models.IntegerField(default=0)
+    # Actor humano (v2: firma técnica, visto bueno…). Se duplica en salida_estructurada['actor_humano'] para
+    # que quede cubierto por el hash; la verificación exige que ambas copias coincidan.
+    usuario = models.ForeignKey(Usuario, null=True, blank=True, on_delete=models.PROTECT, related_name="bitacora")
+    rol_usuario = models.CharField(max_length=32, blank=True)
+    accion = models.CharField(max_length=64, blank=True)
     hash_previo = models.CharField(max_length=64)
     hash_actual = models.CharField(max_length=64, unique=True)
     creado_en = models.DateTimeField(auto_now_add=True)
@@ -249,6 +357,8 @@ class BitacoraGobernanza(models.Model):
         2. Que cada ``hash_actual`` se recalcula idéntico a partir del contenido almacenado.
         3. Que toda ``EvaluacionOferta`` con ``hash_dictamen_final`` apunte a un registro de la cadena
            cuyo ``salida_estructurada['dictamen_binario']`` coincida con el dictamen vigente en BD.
+        4. Que las columnas de actor humano (``usuario``, ``rol_usuario``, ``accion``) coincidan con la
+           copia sellada en ``salida_estructurada['actor_humano']``.
         """
         registros = list(cls.objects.filter(expediente_id=expediente_id).order_by("paso_numero", "id"))
         hash_esperado_previo = HASH_GENESIS
@@ -261,6 +371,12 @@ class BitacoraGobernanza(models.Model):
             )
             if recalculado != reg.hash_actual:
                 return False
+            actor = (reg.salida_estructurada or {}).get("actor_humano")
+            if actor is not None or reg.usuario_id is not None or reg.rol_usuario or reg.accion:
+                actor = actor if isinstance(actor, dict) else {}
+                if (actor.get("usuario_id"), actor.get("rol") or "", actor.get("accion") or "") != (
+                        reg.usuario_id, reg.rol_usuario, reg.accion):
+                    return False
             por_hash[reg.hash_actual] = reg
             hash_esperado_previo = reg.hash_actual
 
@@ -288,8 +404,22 @@ def registrar_paso_bitacora(
     tokens_salida: int = 0,
     latencia_ms: int = 0,
     evaluacion_oferta: EvaluacionOferta | None = None,
+    usuario: Usuario | None = None,
+    accion: str = "",
 ) -> BitacoraGobernanza:
-    """Servicio único para escribir en la bitácora (calcula paso y hashes automáticamente)."""
+    """Servicio único para escribir en la bitácora (calcula paso y hashes automáticamente).
+
+    Con ``usuario`` (acción humana), su id, username, rol y la ``accion`` se sellan dentro de
+    ``salida_estructurada['actor_humano']`` —y por tanto en el hash SHA-256— y se copian a columnas
+    consultables. La fórmula del hash no cambia.
+    """
+    salida = dict(salida_estructurada or {})
+    rol_usuario = ""
+    if usuario is not None:
+        rol_usuario = usuario.rol.codigo
+        salida["actor_humano"] = {"usuario_id": usuario.pk, "username": usuario.username,
+                                  "nombre_completo": usuario.nombre_completo, "rol": rol_usuario,
+                                  "accion": accion}
     registro = BitacoraGobernanza(
         expediente=expediente,
         evaluacion_oferta=evaluacion_oferta,
@@ -297,11 +427,14 @@ def registrar_paso_bitacora(
         agente_rol=agente_rol,
         fase=fase,
         entrada_resumen=entrada_resumen or {},
-        salida_estructurada=salida_estructurada or {},
+        salida_estructurada=salida,
         modelo_llm=modelo_llm,
         tokens_entrada=tokens_entrada,
         tokens_salida=tokens_salida,
         latencia_ms=latencia_ms,
+        usuario=usuario,
+        rol_usuario=rol_usuario,
+        accion=accion if usuario is not None else "",
     )
     registro.save()
     return registro

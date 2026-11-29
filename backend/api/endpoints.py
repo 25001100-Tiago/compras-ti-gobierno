@@ -8,12 +8,21 @@ Rutas (prefijo ``/api``):
 - ``GET  /expedientes`` · ``GET /expedientes/{id}``  consulta (``?bandeja=true`` = pendientes del Director)
 - ``GET  /expedientes/{id}/bitacora``                bitácora con hashes SHA-256 e integridad
 - ``GET  /expedientes/{id}/stream``                  Server-Sent Events: paso de cada agente en vivo
-- ``POST /expedientes/{id}/revision-director``       aprobar y firmar / solicitar corrección (cabecera X-Director-Token)
-- ``GET  /expedientes/{id}/especificacion.docx``     Word oficial (solo firmado)
+- ``POST /expedientes/{id}/revision-director``       dictámenes y solicitudes de corrección (JWT ``directordti`` +
+                                                     cabecera X-Director-Token); aprobar la especificación
+                                                     equivale al Vo.Bo. y exige la firma técnica previa
+- ``POST /expedientes/{id}/firmar``                  v2 · firma técnica (solo ``analista_ti``) → ``pendiente_visto_bueno``
+- ``POST /expedientes/{id}/visto-bueno``             v2 · Vo.Bo. (solo ``directordti``) → ``aprobado`` / ``en_revision``
+- ``PUT  /expedientes/{id}/insumo``                  v2 · el analista selecciona (o retira, si es opcional) el código
+- ``GET  /expedientes/{id}/especificacion.docx``     Word oficial (solo aprobado)
 - ``GET  /ofertas/{id}/dictamen.docx``               Word oficial del dictamen (solo aprobado)
+
+Todas las rutas exigen ``Authorization: Bearer <jwt>`` (``POST /api/auth/login``). El SSE y las descargas
+aceptan además ``?token=`` porque ``EventSource`` y los enlaces no pueden enviar cabeceras.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
@@ -36,10 +45,13 @@ from ninja.files import UploadedFile
 from core.eventos import (
     EVENTO_EVALUAR_OFERTA, EVENTO_EXPEDIENTE_RECIBIDO, EVENTO_GENERAR_ESPECIFICACION, publicar_evento,
 )
-from core.models import BitacoraGobernanza, EvaluacionOferta, ExpedienteCompra, registrar_paso_bitacora
+from core.models import (
+    BitacoraGobernanza, CatalogoInsumo, EvaluacionOferta, ExpedienteCompra, Usuario, registrar_paso_bitacora,
+)
+from core.rbac import ROL_ANALISTA, ROL_DIRECTOR, auth_jwt, auth_jwt_query, exigir_permiso, exigir_rol
 
 logger = logging.getLogger(__name__)
-router = Router(tags=["expedientes"])
+router = Router(tags=["expedientes"], auth=auth_jwt)
 
 EXTENSIONES = {".pdf", ".docx", ".txt", ".md"}
 TIPO_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -85,14 +97,23 @@ def _oferta(o: EvaluacionOferta) -> dict[str, Any]:
     }
 
 
+def _usuario_breve(u: Optional[Usuario]) -> Optional[dict[str, Any]]:
+    return {"id": u.pk, "username": u.username, "nombre_completo": u.nombre_completo} if u else None
+
+
 def _expediente(e: ExpedienteCompra, completo: bool = False) -> dict[str, Any]:
     ofertas = list(e.ofertas.all())
     datos: dict[str, Any] = {
         "id": e.pk, "codigo_expediente": e.codigo_expediente, "unidad_requirente": e.unidad_requirente,
         "estado": e.estado, "estado_display": e.get_estado_display(), "area_tecnica": e.area_tecnica,
+        "categoria_compra": e.categoria_compra, "codigo_insumo_obligatorio": e.codigo_insumo_obligatorio,
         "salida_de_escape_activa": e.salida_de_escape_activa, "motivo_salida_escape": e.motivo_salida_escape,
         "aprobado_por_director": e.aprobado_por_director, "fecha_firma_director": e.fecha_firma_director,
         "hash_firma_director": e.hash_firma_director, "creado_en": e.creado_en, "actualizado_en": e.actualizado_en,
+        "creado_por": _usuario_breve(e.creado_por),
+        "firmado_por": _usuario_breve(e.firmado_por), "fecha_firma": e.fecha_firma, "hash_firma": e.hash_firma,
+        "visto_bueno_por": _usuario_breve(e.visto_bueno_por), "fecha_visto_bueno": e.fecha_visto_bueno,
+        "observaciones_visto_bueno": e.observaciones_visto_bueno,
         "titulo": (e.borrador_especificacion_json or {}).get("titulo", ""),
         "ofertas_total": len(ofertas),
         "ofertas_pendientes_director": sum(1 for o in ofertas if _oferta(o)["pendiente_director"]),
@@ -114,9 +135,33 @@ def _expediente(e: ExpedienteCompra, completo: bool = False) -> dict[str, Any]:
     return datos
 
 
+_ESTADOS_BANDEJA = {ExpedienteCompra.Estado.PENDIENTE_REVISION_DIRECTOR, ExpedienteCompra.Estado.ESCAPE_HUMANO,
+                    ExpedienteCompra.Estado.PENDIENTE_VISTO_BUENO}
+
+
 def _en_bandeja(datos: dict[str, Any]) -> bool:
-    return (datos["estado"] in {ExpedienteCompra.Estado.PENDIENTE_REVISION_DIRECTOR, ExpedienteCompra.Estado.ESCAPE_HUMANO}
+    return (datos["estado"] in _ESTADOS_BANDEJA
             or datos["ofertas_pendientes_director"] > 0 or datos["ofertas_en_escape"] > 0)
+
+
+# =========================================================================== RBAC: visibilidad
+_RELACIONADOS = ("insumo_asignado", "creado_por", "firmado_por", "visto_bueno_por")
+
+
+def _expedientes_visibles(request, qs=None):
+    """Todos (``expedientes.ver_todos``) o solo los creados por el usuario (``expedientes.ver_propios``)."""
+    usuario = request.auth
+    qs = qs if qs is not None else ExpedienteCompra.objects.all()
+    if usuario.tiene_permiso("expedientes.ver_todos"):
+        return qs
+    if usuario.tiene_permiso("expedientes.ver_propios"):
+        return qs.filter(creado_por=usuario)
+    raise HttpError(403, f"El rol '{usuario.rol.codigo}' no puede consultar expedientes.")
+
+
+def _expediente_visible(request, expediente_id: int, qs=None) -> ExpedienteCompra:
+    # Un expediente ajeno responde 404 (no se revela su existencia).
+    return get_object_or_404(_expedientes_visibles(request, qs), pk=expediente_id)
 
 
 # =========================================================================== utilidades
@@ -212,6 +257,7 @@ def crear_expediente(
     archivo: Optional[UploadedFile] = File(None),
 ):
     """Sube el oficio de solicitud (PDF/Word/texto) y dispara el flujo de Especificación Técnica en Kafka."""
+    usuario = exigir_permiso(request, "expedientes.crear")
     texto = _texto_de_archivo(archivo) if archivo else texto_oficio
     if len(texto.strip()) < 20:
         raise HttpError(400, "El oficio está vacío o es demasiado corto: adjunte el documento o escriba el texto.")
@@ -220,7 +266,7 @@ def crear_expediente(
         raise HttpError(409, f"Ya existe el expediente {codigo}.")
     with transaction.atomic():
         expediente = ExpedienteCompra(codigo_expediente=codigo, unidad_requirente=unidad_requirente.strip(),
-                                      oficio_solicitud_texto=texto)
+                                      oficio_solicitud_texto=texto, creado_por=usuario)
         if archivo:
             expediente.archivo_oficio.save(archivo.name, archivo, save=False)
         expediente.save()
@@ -242,7 +288,8 @@ def crear_oferta(
     archivo: Optional[UploadedFile] = File(None),
 ):
     """Sube la oferta de un proveedor sobre una especificación APROBADA y dispara el flujo de Dictamen."""
-    expediente = get_object_or_404(ExpedienteCompra, pk=expediente_id)
+    exigir_permiso(request, "expedientes.procesar")
+    expediente = _expediente_visible(request, expediente_id)
     if not expediente.aprobado_por_director:
         raise HttpError(409, "La especificación del expediente aún no está aprobada y firmada por el Director de TI.")
     texto = _texto_de_archivo(archivo) if archivo else texto_oferta
@@ -264,7 +311,8 @@ def crear_oferta(
 # =========================================================================== 3. consulta, bitácora y SSE
 @router.get("/expedientes")
 def listar_expedientes(request, bandeja: bool = False, aprobados: bool = False, limite: int = 100):
-    qs = ExpedienteCompra.objects.select_related("insumo_asignado").prefetch_related("ofertas")
+    qs = _expedientes_visibles(request, ExpedienteCompra.objects.select_related(*_RELACIONADOS)
+                               .prefetch_related("ofertas"))
     if aprobados:
         qs = qs.filter(aprobado_por_director=True)
     datos = [_expediente(e) for e in qs[: max(1, min(limite, 500))]]
@@ -273,15 +321,16 @@ def listar_expedientes(request, bandeja: bool = False, aprobados: bool = False, 
 
 @router.get("/expedientes/{expediente_id}")
 def detalle_expediente(request, expediente_id: int):
-    expediente = get_object_or_404(
-        ExpedienteCompra.objects.select_related("insumo_asignado").prefetch_related("ofertas"), pk=expediente_id
+    expediente = _expediente_visible(
+        request, expediente_id, ExpedienteCompra.objects.select_related(*_RELACIONADOS).prefetch_related("ofertas"),
     )
     return _expediente(expediente, completo=True)
 
 
 @router.get("/expedientes/{expediente_id}/bitacora")
 def bitacora_expediente(request, expediente_id: int):
-    get_object_or_404(ExpedienteCompra, pk=expediente_id)
+    exigir_permiso(request, "bitacora.ver", "bitacora.verificar")
+    _expediente_visible(request, expediente_id)
     registros = BitacoraGobernanza.objects.filter(expediente_id=expediente_id).order_by("paso_numero")
     return {"expediente_id": expediente_id,
             "integridad_bitacora": BitacoraGobernanza.verificar_integridad_expediente(expediente_id),
@@ -294,20 +343,21 @@ def _sse(evento: str, datos: Any, id_evento: int | None = None) -> str:
 
 
 def _instantanea(expediente_id: int) -> dict[str, Any]:
-    e = ExpedienteCompra.objects.prefetch_related("ofertas").get(pk=expediente_id)
+    e = ExpedienteCompra.objects.select_related(*_RELACIONADOS).prefetch_related("ofertas").get(pk=expediente_id)
     datos = _expediente(e)
     datos["ofertas"] = [{"id": o.pk, "dictamen_binario": o.dictamen_binario, "salida_de_escape_activa": o.salida_de_escape_activa,
                          "aprobado_por_director": o.aprobado_por_director} for o in e.ofertas.all()]
     return datos
 
 
-@router.get("/expedientes/{expediente_id}/stream")
+@router.get("/expedientes/{expediente_id}/stream", auth=auth_jwt_query)
 def stream_expediente(request, expediente_id: int, desde: int = 0, max_segundos: int = 600):
     """Server-Sent Events: ``paso`` por cada registro nuevo de bitácora y ``estado`` cuando cambia el expediente.
 
-    Admite reconexión con la cabecera ``Last-Event-ID`` (número de paso).
+    Admite reconexión con la cabecera ``Last-Event-ID`` (número de paso). Autenticación por cabecera o
+    ``?token=`` (``EventSource`` no envía cabeceras).
     """
-    get_object_or_404(ExpedienteCompra, pk=expediente_id)
+    _expediente_visible(request, expediente_id)
     ultimo_id = request.headers.get("Last-Event-ID")
     desde = int(ultimo_id) if ultimo_id and ultimo_id.isdigit() else desde
     duracion = max(1, min(max_segundos, 1800))
@@ -342,28 +392,117 @@ def stream_expediente(request, expediente_id: int, desde: int = 0, max_segundos:
 
 
 # =========================================================================== 4. gobernanza humana
+def _sha256(*partes: Any) -> str:
+    return hashlib.sha256("|".join(str(p) for p in partes).encode("utf-8")).hexdigest()
+
+
+def _hash_borrador(expediente: ExpedienteCompra) -> str:
+    return hashlib.sha256(json.dumps(expediente.borrador_especificacion_json or {}, sort_keys=True,
+                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _ultimo_hash(expediente: ExpedienteCompra) -> str:
+    ultimo = BitacoraGobernanza.objects.filter(expediente=expediente).order_by("-paso_numero").first()
+    return ultimo.hash_actual if ultimo else ""
+
+
+def _exigir_integridad(expediente: ExpedienteCompra) -> None:
+    if not BitacoraGobernanza.verificar_integridad_expediente(expediente.pk):
+        raise HttpError(409, "La cadena de hashes de la bitácora no es íntegra: no se puede firmar.")
+
+
+def _validar_especificacion_lista(expediente: ExpedienteCompra) -> None:
+    """Condiciones de contenido para firmar o dar Vo.Bo. a la especificación (regla condicional de insumo)."""
+    from mcp_server.herramientas import auditar_sesgo_y_marcas
+
+    if expediente.salida_de_escape_activa or not expediente.auditoria_antisesgo_aprobada:
+        raise HttpError(409, "La especificación tiene la Salida de Escape activa o no superó la auditoría anti-sesgo.")
+    if expediente.codigo_insumo_obligatorio and not expediente.insumo_asignado_id:
+        raise HttpError(409, f"La categoría '{expediente.categoria_compra or 'sin clasificar'}' exige código de "
+                             "insumo y el expediente no tiene uno asignado.")
+    if not auditar_sesgo_y_marcas(json.dumps(expediente.borrador_especificacion_json, ensure_ascii=False))["aprobado"]:
+        raise HttpError(409, "La especificación contiene marcas o plazos irrealizables: no se puede firmar.")
+
+
+def _aplicar_visto_bueno(expediente_id: int, usuario: Usuario, *, aprobado: bool, observaciones: str,
+                         nombre_director: str, via: str) -> tuple[ExpedienteCompra, BitacoraGobernanza, dict]:
+    """Vo.Bo. del Director sobre un expediente firmado técnicamente (secuencia obligatoria firma → Vo.Bo.)."""
+    with transaction.atomic():
+        e = get_object_or_404(ExpedienteCompra.objects.select_for_update(), pk=expediente_id)
+        _exigir_integridad(e)
+        if not e.firmado_por_id or not e.hash_firma:
+            raise HttpError(409, "El Vo.Bo. requiere la firma técnica previa del rol 'analista_ti'.")
+        if e.estado != ExpedienteCompra.Estado.PENDIENTE_VISTO_BUENO:
+            raise HttpError(409, f"El expediente está en '{e.get_estado_display()}': el Vo.Bo. solo procede en "
+                                 "'pendiente_visto_bueno'.")
+        if e.firmado_por_id == usuario.pk:
+            raise HttpError(409, "Segregación de funciones: quien firma técnicamente no puede dar el Vo.Bo.")
+        firma = (BitacoraGobernanza.objects.filter(expediente=e, fase="firma_tecnica")
+                 .order_by("-paso_numero").first())
+        if firma is None or firma.salida_estructurada.get("hash_firma") != e.hash_firma:
+            raise HttpError(409, "La firma técnica no consta en la bitácora.")
+        if aprobado:
+            if firma.salida_estructurada.get("hash_borrador") != _hash_borrador(e):
+                raise HttpError(409, "La especificación cambió después de la firma técnica: debe firmarse de nuevo.")
+            _validar_especificacion_lista(e)
+
+        ahora = timezone.now()
+        hash_vobo = _sha256(_ultimo_hash(e), e.hash_firma, usuario.pk, usuario.username, ahora.isoformat()) if aprobado else ""
+        if aprobado:
+            cambios = {"estado": ExpedienteCompra.Estado.APROBADO, "visto_bueno_por": usuario,
+                       "fecha_visto_bueno": ahora, "observaciones_visto_bueno": observaciones,
+                       "aprobado_por_director": True, "fecha_firma_director": ahora, "hash_firma_director": hash_vobo}
+        else:  # devuelto: la firma técnica queda sin efecto y el analista debe volver a firmar
+            cambios = {"estado": ExpedienteCompra.Estado.EN_REVISION, "observaciones_visto_bueno": observaciones,
+                       "visto_bueno_por": None, "fecha_visto_bueno": None, "aprobado_por_director": False,
+                       "firmado_por": None, "fecha_firma": None, "hash_firma": ""}
+        ExpedienteCompra.objects.filter(pk=e.pk).update(**cambios)
+        salida = {"accion": "visto_bueno" if aprobado else "devolucion", "aprobado": aprobado,
+                  "observaciones": observaciones, "nombre_director": nombre_director,
+                  "hash_firma_tecnica": e.hash_firma, "firmado_por_id": e.firmado_por_id,
+                  "hash_firma_director": hash_vobo, "fecha": ahora.isoformat(),
+                  "estado_flujo": cambios["estado"]}
+        registro = registrar_paso_bitacora(
+            e, agente_rol="director_ti", fase="visto_bueno", entrada_resumen={"via": via, "aprobado": aprobado},
+            salida_estructurada=salida, modelo_llm="humano", usuario=usuario,
+            accion="visto_bueno_aprobado" if aprobado else "visto_bueno_devuelto",
+        )
+    e.refresh_from_db()
+    return e, registro, salida
+
+
 @router.post("/expedientes/{expediente_id}/revision-director", response=RevisionDirectorOut)
 def revision_director(request, expediente_id: int, datos: RevisionDirectorIn):
-    """El Director de TI aprueba y firma, o solicita corrección (re-ejecuta el flujo con sus observaciones).
+    """El Director de TI aprueba dictámenes o solicita corrección (re-ejecuta el flujo con sus observaciones).
 
-    Requiere la cabecera ``X-Director-Token``. Solo se firma si la bitácora es íntegra, no hay salida de
-    escape y el documento está listo; la firma habilita la descarga del .docx oficial.
+    Requiere JWT del rol ``directordti`` y la cabecera ``X-Director-Token``. Aprobar la especificación (sin
+    ``oferta_id``) equivale al Vo.Bo.: exige la firma técnica previa del analista de TI.
     """
     from agentes.comun import aplicar_decision_director
     from agentes.esquemas import DecisionDirector
-    from mcp_server.herramientas import auditar_sesgo_y_marcas
 
+    usuario = exigir_permiso(request, "dictamenes.revisar")
     _verificar_director(request)
     if len(datos.nombre_director.strip()) < 3:
         raise HttpError(400, "Indique el nombre del Director de TI que firma.")
     aprobar = datos.accion == "aprobar_y_firmar"
     if not aprobar and len(datos.observaciones.strip()) < 10:
         raise HttpError(400, "Para solicitar corrección describa las observaciones (mín. 10 caracteres).")
+    _expediente_visible(request, expediente_id)
+
+    if aprobar and datos.oferta_id is None:
+        expediente, registro, salida = _aplicar_visto_bueno(
+            expediente_id, usuario, aprobado=True, observaciones=datos.observaciones.strip(),
+            nombre_director=datos.nombre_director.strip(), via="api:revision-director")
+        return {"expediente_id": expediente.pk, "oferta_id": None, "accion": datos.accion,
+                "estado": expediente.estado, "hash_bitacora": registro.hash_actual,
+                "hash_firma_director": salida["hash_firma_director"],
+                "integridad_bitacora": BitacoraGobernanza.verificar_integridad_expediente(expediente.pk),
+                "evento_publicado": True, "url_descarga": f"/api/expedientes/{expediente.pk}/especificacion.docx"}
 
     with transaction.atomic():
         expediente = get_object_or_404(ExpedienteCompra.objects.select_for_update(), pk=expediente_id)
-        if not BitacoraGobernanza.verificar_integridad_expediente(expediente.pk):
-            raise HttpError(409, "La cadena de hashes de la bitácora no es íntegra: no se puede firmar.")
+        _exigir_integridad(expediente)
         oferta = None
         if datos.oferta_id is not None:
             oferta = get_object_or_404(EvaluacionOferta, pk=datos.oferta_id, expediente=expediente)
@@ -373,24 +512,19 @@ def revision_director(request, expediente_id: int, datos: RevisionDirectorIn):
                                      "solo puede solicitar corrección.")
             if aprobar and oferta.aprobado_por_director:
                 raise HttpError(409, "El dictamen ya fue aprobado.")
-        elif aprobar:
-            if expediente.estado != ExpedienteCompra.Estado.PENDIENTE_REVISION_DIRECTOR:
-                raise HttpError(409, f"El expediente está en '{expediente.get_estado_display()}': solo se firma "
-                                     "en 'Pendiente de revisión del Director'.")
-            if expediente.salida_de_escape_activa or not expediente.auditoria_antisesgo_aprobada or not expediente.insumo_asignado_id:
-                raise HttpError(409, "La especificación no superó la auditoría anti-sesgo o no tiene código de insumo.")
-            if not auditar_sesgo_y_marcas(json.dumps(expediente.borrador_especificacion_json, ensure_ascii=False))["aprobado"]:
-                raise HttpError(409, "La especificación contiene marcas o plazos irrealizables: no se puede firmar.")
 
-        ultimo = BitacoraGobernanza.objects.filter(expediente=expediente).order_by("-paso_numero").first()
         decision = DecisionDirector(aprobado=aprobar, nombre_director=datos.nombre_director.strip(),
                                     observaciones=datos.observaciones.strip())
         salida = aplicar_decision_director(expediente_id=expediente.pk, oferta_id=oferta.pk if oferta else None,
-                                           decision=decision, ultimo_hash=ultimo.hash_actual if ultimo else "")
+                                           decision=decision, ultimo_hash=_ultimo_hash(expediente))
+        if oferta is None:  # corrección de la especificación: firma técnica y Vo.Bo. previos quedan sin efecto
+            ExpedienteCompra.objects.filter(pk=expediente.pk).update(
+                firmado_por=None, fecha_firma=None, hash_firma="", visto_bueno_por=None, fecha_visto_bueno=None)
         registro = registrar_paso_bitacora(
             expediente, agente_rol="director_ti", fase="decision_director",
             entrada_resumen={"accion": datos.accion, "via": "api", "oferta_id": datos.oferta_id},
             salida_estructurada=salida, modelo_llm="humano", evaluacion_oferta=oferta,
+            usuario=usuario, accion=f"revision_director:{datos.accion}",
         )
 
     publicado = True
@@ -411,23 +545,154 @@ def revision_director(request, expediente_id: int, datos: RevisionDirectorIn):
             "evento_publicado": publicado, "url_descarga": url}
 
 
+# =========================================================================== v2 · firma técnica y Vo.Bo.
+class FirmaOut(Schema):
+    expediente_id: int
+    estado: str
+    firmado_por: str
+    fecha_firma: Any
+    hash_firma: str
+    hash_bitacora: str
+    integridad_bitacora: bool
+
+
+class VistoBuenoIn(Schema):
+    aprobado: bool
+    observaciones: str = ""
+
+
+class VistoBuenoOut(Schema):
+    expediente_id: int
+    aprobado: bool
+    estado: str
+    visto_bueno_por: Optional[str]
+    fecha_visto_bueno: Any
+    observaciones: str
+    hash_firma_director: str
+    hash_bitacora: str
+    integridad_bitacora: bool
+    url_descarga: Optional[str]
+
+
+@router.post("/expedientes/{expediente_id}/firmar", response=FirmaOut, tags=["firma y visto bueno"])
+def firmar_expediente(request, expediente_id: int):
+    """Firma técnica del analista de TI (solo rol ``analista_ti``) → ``pendiente_visto_bueno``.
+
+    Procede en 'Pendiente de revisión' (borrador listo de los agentes) o 'en_revision' (devuelto por el
+    Director). Exige bitácora íntegra, auditoría anti-sesgo aprobada, sin Salida de Escape y código de
+    insumo cuando la categoría lo hace obligatorio. La firma sella el hash del borrador firmado.
+    """
+    usuario = exigir_rol(request, ROL_ANALISTA, "expedientes.firmar")
+    _expediente_visible(request, expediente_id)
+    with transaction.atomic():
+        e = get_object_or_404(ExpedienteCompra.objects.select_for_update(), pk=expediente_id)
+        _exigir_integridad(e)
+        if e.estado not in {ExpedienteCompra.Estado.PENDIENTE_REVISION_DIRECTOR, ExpedienteCompra.Estado.EN_REVISION}:
+            raise HttpError(409, f"El expediente está en '{e.get_estado_display()}': la firma técnica procede en "
+                                 "'Pendiente de revisión' o 'en_revision'.")
+        _validar_especificacion_lista(e)
+        ahora = timezone.now()
+        hash_borrador = _hash_borrador(e)
+        hash_firma = _sha256(_ultimo_hash(e), e.pk, usuario.pk, usuario.username, hash_borrador, ahora.isoformat())
+        ExpedienteCompra.objects.filter(pk=e.pk).update(
+            firmado_por=usuario, fecha_firma=ahora, hash_firma=hash_firma,
+            estado=ExpedienteCompra.Estado.PENDIENTE_VISTO_BUENO,
+            visto_bueno_por=None, fecha_visto_bueno=None,
+        )
+        registro = registrar_paso_bitacora(
+            e, agente_rol="analista_ti", fase="firma_tecnica", entrada_resumen={"via": "api"},
+            salida_estructurada={"accion": "firma_tecnica", "hash_firma": hash_firma, "hash_borrador": hash_borrador,
+                                 "codigo_insumo": e.insumo_asignado.codigo_insumo if e.insumo_asignado_id else None,
+                                 "categoria_compra": e.categoria_compra, "fecha": ahora.isoformat(),
+                                 "estado_flujo": ExpedienteCompra.Estado.PENDIENTE_VISTO_BUENO},
+            modelo_llm="humano", usuario=usuario, accion="firma_tecnica",
+        )
+    return {"expediente_id": e.pk, "estado": ExpedienteCompra.Estado.PENDIENTE_VISTO_BUENO,
+            "firmado_por": usuario.username, "fecha_firma": ahora, "hash_firma": hash_firma,
+            "hash_bitacora": registro.hash_actual,
+            "integridad_bitacora": BitacoraGobernanza.verificar_integridad_expediente(e.pk)}
+
+
+@router.post("/expedientes/{expediente_id}/visto-bueno", response=VistoBuenoOut, tags=["firma y visto bueno"])
+def visto_bueno_expediente(request, expediente_id: int, datos: VistoBuenoIn):
+    """Visto Bueno final del Director de TI (solo rol ``directordti``), siempre después de la firma técnica.
+
+    ``aprobado=true`` ⇒ ``aprobado`` (habilita el .docx oficial y la carga de ofertas). ``aprobado=false`` ⇒
+    ``en_revision`` con las observaciones (mín. 10 caracteres); la firma técnica queda sin efecto.
+    """
+    usuario = exigir_rol(request, ROL_DIRECTOR, "expedientes.visto_bueno")
+    observaciones = datos.observaciones.strip()
+    if not datos.aprobado and len(observaciones) < 10:
+        raise HttpError(400, "Para devolver el expediente describa las observaciones (mín. 10 caracteres).")
+    _expediente_visible(request, expediente_id)
+    e, registro, salida = _aplicar_visto_bueno(expediente_id, usuario, aprobado=datos.aprobado,
+                                               observaciones=observaciones, nombre_director=usuario.nombre_completo,
+                                               via="api:visto-bueno")
+    return {"expediente_id": e.pk, "aprobado": datos.aprobado, "estado": e.estado,
+            "visto_bueno_por": usuario.username if datos.aprobado else None,
+            "fecha_visto_bueno": e.fecha_visto_bueno, "observaciones": observaciones,
+            "hash_firma_director": salida["hash_firma_director"], "hash_bitacora": registro.hash_actual,
+            "integridad_bitacora": BitacoraGobernanza.verificar_integridad_expediente(e.pk),
+            "url_descarga": f"/api/expedientes/{e.pk}/especificacion.docx" if datos.aprobado else None}
+
+
+class SeleccionInsumoIn(Schema):
+    codigo_insumo: Optional[str] = None
+    justificacion: str = ""
+
+
+@router.put("/expedientes/{expediente_id}/insumo", tags=["firma y visto bueno"])
+def seleccionar_insumo(request, expediente_id: int, datos: SeleccionInsumoIn):
+    """El analista de TI selecciona el código de insumo (p. ej. desde ``/api/insumos/sugerencias``) o lo retira
+    si la categoría lo hace opcional. Solo antes de la firma técnica; queda registrado en bitácora."""
+    usuario = exigir_permiso(request, "expedientes.procesar")
+    _expediente_visible(request, expediente_id)
+    with transaction.atomic():
+        e = get_object_or_404(ExpedienteCompra.objects.select_for_update(), pk=expediente_id)
+        if e.estado not in {ExpedienteCompra.Estado.PENDIENTE_REVISION_DIRECTOR, ExpedienteCompra.Estado.EN_REVISION}:
+            raise HttpError(409, f"El expediente está en '{e.get_estado_display()}': el código de insumo solo se "
+                                 "cambia antes de la firma técnica.")
+        insumo = None
+        if datos.codigo_insumo:
+            insumo = CatalogoInsumo.objects.filter(codigo_insumo=datos.codigo_insumo.strip(), activo=True).first()
+            if insumo is None:
+                raise HttpError(404, f"El código de insumo '{datos.codigo_insumo}' no existe o está dado de baja.")
+        elif e.codigo_insumo_obligatorio:
+            raise HttpError(409, f"La categoría '{e.categoria_compra or 'sin clasificar'}' exige código de insumo.")
+        anterior = e.insumo_asignado.codigo_insumo if e.insumo_asignado_id else None
+        ExpedienteCompra.objects.filter(pk=e.pk).update(insumo_asignado=insumo)
+        registro = registrar_paso_bitacora(
+            e, agente_rol="analista_ti", fase="seleccion_insumo", entrada_resumen={"via": "api"},
+            salida_estructurada={"accion": "seleccion_insumo", "codigo_anterior": anterior,
+                                 "codigo_insumo": insumo.codigo_insumo if insumo else None,
+                                 "categoria_compra": e.categoria_compra, "justificacion": datos.justificacion.strip()},
+            modelo_llm="humano", usuario=usuario, accion="seleccion_insumo",
+        )
+    return {"expediente_id": e.pk, "codigo_insumo": insumo.codigo_insumo if insumo else None,
+            "codigo_anterior": anterior, "hash_bitacora": registro.hash_actual}
+
+
 # =========================================================================== descargas .docx
-@router.get("/expedientes/{expediente_id}/especificacion.docx")
+@router.get("/expedientes/{expediente_id}/especificacion.docx", auth=auth_jwt_query)
 def descargar_especificacion(request, expediente_id: int):
     from documentos.exportador import EspecificacionTecnica, generar_especificacion_docx
 
-    e = get_object_or_404(ExpedienteCompra.objects.select_related("insumo_asignado"), pk=expediente_id)
-    if not e.aprobado_por_director or not e.insumo_asignado:
+    exigir_permiso(request, "documentos.descargar")
+    e = _expediente_visible(request, expediente_id, ExpedienteCompra.objects.select_related("insumo_asignado"))
+    if not e.aprobado_por_director or (e.codigo_insumo_obligatorio and not e.insumo_asignado):
         raise HttpError(409, "La especificación aún no está aprobada y firmada por el Director de TI.")
     firma = (BitacoraGobernanza.objects.filter(expediente=e, agente_rol="director_ti", evaluacion_oferta__isnull=True)
              .order_by("-paso_numero").first())
     if firma is None:
         raise HttpError(409, "No consta la firma del Director en la bitácora.")
     b = e.borrador_especificacion_json or {}
+    insumo = e.insumo_asignado
     datos = EspecificacionTecnica(
         codigo_expediente=e.codigo_expediente, titulo=b.get("titulo") or "Especificación técnica",
-        unidad_requirente=e.unidad_requirente, codigo_insumo=e.insumo_asignado.codigo_insumo,
-        nombre_insumo=e.insumo_asignado.nombre, renglon_presupuestario=e.insumo_asignado.renglon_presupuestario,
+        unidad_requirente=e.unidad_requirente,
+        codigo_insumo=insumo.codigo_insumo if insumo else "No aplica",
+        nombre_insumo=insumo.nombre if insumo else f"Código de insumo opcional ({e.get_categoria_compra_display()})",
+        renglon_presupuestario=insumo.renglon_presupuestario if insumo else "—",
         cantidad=b.get("cantidad") or 1, unidad_medida=b.get("unidad_medida") or "unidad",
         justificacion=b.get("justificacion", ""), caracteristicas=b.get("caracteristicas") or [],
         garantia=b.get("garantia") or "Según condiciones generales del evento.", slas=b.get("slas") or [],
@@ -442,11 +707,13 @@ def descargar_especificacion(request, expediente_id: int):
         return _docx(ruta.read_bytes(), f"Especificacion_Tecnica_{e.codigo_expediente}.docx")
 
 
-@router.get("/ofertas/{oferta_id}/dictamen.docx", tags=["ofertas"])
+@router.get("/ofertas/{oferta_id}/dictamen.docx", tags=["ofertas"], auth=auth_jwt_query)
 def descargar_dictamen(request, oferta_id: int):
     from documentos.exportador import dictamen_desde_oferta
 
-    oferta = get_object_or_404(EvaluacionOferta.objects.select_related("expediente"), pk=oferta_id)
+    exigir_permiso(request, "documentos.descargar")
+    oferta = get_object_or_404(EvaluacionOferta.objects.select_related("expediente").filter(
+        expediente__in=_expedientes_visibles(request)), pk=oferta_id)
     if not oferta.aprobado_por_director:
         raise HttpError(409, "El dictamen aún no está aprobado por el Director de TI.")
     try:

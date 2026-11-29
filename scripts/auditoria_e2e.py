@@ -81,8 +81,17 @@ def compose(*args: str, timeout: int = 600) -> subprocess.CompletedProcess:
     return subprocess.run(["docker", "compose", *args], cwd=RAIZ, capture_output=True, text=True, timeout=timeout)
 
 
-def http(metodo: str, url: str, cuerpo: bytes | None = None, cabeceras: dict | None = None, timeout: float = 30):
-    req = urllib.request.Request(url, data=cuerpo, method=metodo, headers=cabeceras or {})
+# Tokens JWT por rol (v2): la API exige Authorization: Bearer. Por defecto se actúa como analista_ti.
+TOKENS: dict[str, str] = {}
+PASSWORD_DEV = "Pruebas.ComprasTI.2026"  # core.rbac: contraseña de desarrollo de los usuarios de prueba (DEBUG)
+
+
+def http(metodo: str, url: str, cuerpo: bytes | None = None, cabeceras: dict | None = None, timeout: float = 30,
+         rol: str = "analista_ti"):
+    cabeceras = dict(cabeceras or {})
+    if rol in TOKENS:
+        cabeceras.setdefault("Authorization", f"Bearer {TOKENS[rol]}")
+    req = urllib.request.Request(url, data=cuerpo, method=metodo, headers=cabeceras)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.headers, r.read()
@@ -139,6 +148,20 @@ def esperar(condicion, timeout: float, intervalo: float = 2.0):
 
 
 # =========================================================================== etapas
+def iniciar_sesiones(a: Auditoria, api: str, env: dict[str, str]) -> bool:
+    """Login JWT de los usuarios de prueba que intervienen en los flujos (analista_ti y directordti)."""
+    password = env.get("USUARIOS_PRUEBA_PASSWORD") or PASSWORD_DEV
+    ok = True
+    for rol in ("analista_ti", "directordti"):
+        estado, r = http_json("POST", f"{api}/auth/login", cuerpo=json.dumps({"username": rol, "password": password}).encode(),
+                              cabeceras={"Content-Type": "application/json"}, rol="")
+        if a.check(estado == 200 and bool((r or {}).get("access_token")), f"Login JWT del usuario de prueba '{rol}'", f"HTTP {estado}"):
+            TOKENS[rol] = r["access_token"]
+        else:
+            ok = False
+    return ok
+
+
 def etapa_servicios(a: Auditoria, timeout: int) -> None:
     a.log("\n## 1. Servicios del docker-compose")
 
@@ -192,12 +215,15 @@ def flujo_especificacion(a: Auditoria, api: str, token: str, con_llm_real: bool)
     cab = {"Content-Type": "application/json", "X-Director-Token": token}
     sin_clave, _ = http_json("POST", f"{api}/expedientes/{eid}/revision-director",
                              cuerpo=json.dumps({"accion": "aprobar_y_firmar", "nombre_director": "Auditoría"}).encode(),
-                             cabeceras={"Content-Type": "application/json"})
+                             cabeceras={"Content-Type": "application/json"}, rol="directordti")
     a.check(sin_clave == 403, "Firma sin clave del Director rechazada", f"HTTP {sin_clave}")
+    # v2: secuencia obligatoria firma técnica (analista_ti) → Vo.Bo. (directordti).
+    estado, f = http_json("POST", f"{api}/expedientes/{eid}/firmar")
+    a.check(estado == 200 and f.get("estado") == "pendiente_visto_bueno", "Analista de TI firma técnicamente", f"HTTP {estado}")
     estado, f = http_json("POST", f"{api}/expedientes/{eid}/revision-director",
                           cuerpo=json.dumps({"accion": "aprobar_y_firmar", "nombre_director": "Director(a) de TI (auditoría)"}).encode(),
-                          cabeceras=cab)
-    a.check(estado == 200 and f.get("estado") == "APROBADO_Y_FIRMADO", "Director aprueba y firma", f"HTTP {estado}")
+                          cabeceras=cab, rol="directordti")
+    a.check(estado == 200 and f.get("estado") == "aprobado", "Director da el Vo.Bo. y firma", f"HTTP {estado}")
     estado, cabeceras, docx = http("GET", f"{api}/expedientes/{eid}/especificacion.docx")
     a.check(estado == 200 and docx[:2] == b"PK" and "wordprocessingml" in cabeceras.get("Content-Type", ""),
             "Descarga del .docx oficial de la especificación", f"{len(docx)} bytes")
@@ -227,7 +253,7 @@ def flujo_dictamen(a: Auditoria, api: str, token: str, con_llm_real: bool, eid: 
     estado, f = http_json("POST", f"{api}/expedientes/{eid}/revision-director",
                           cuerpo=json.dumps({"accion": "aprobar_y_firmar", "nombre_director": "Director(a) de TI (auditoría)",
                                              "oferta_id": oid}).encode(),
-                          cabeceras={"Content-Type": "application/json", "X-Director-Token": token})
+                          cabeceras={"Content-Type": "application/json", "X-Director-Token": token}, rol="directordti")
     a.check(estado == 200, "Director aprueba el dictamen", f"HTTP {estado}")
     estado, _, docx = http("GET", f"{api}/ofertas/{oid}/dictamen.docx")
     a.check(estado == 200 and docx[:2] == b"PK", "Descarga del .docx oficial del dictamen", f"{len(docx)} bytes")
@@ -342,6 +368,8 @@ def main() -> int:
         return 1
 
     etapa_servicios(a, args.timeout_servicios)
+    if not iniciar_sesiones(a, api, env):
+        return 1
     eid, codigo = flujo_especificacion(a, api, token, con_llm_real)
     if eid:
         flujo_dictamen(a, api, token, con_llm_real, eid)

@@ -8,7 +8,52 @@ export type EstadoExpediente =
   | "PENDIENTE_REVISION_DIRECTOR"
   | "OBSERVADO_POR_DIRECTOR"
   | "APROBADO_Y_FIRMADO"
-  | "ESCAPE_HUMANO";
+  | "ESCAPE_HUMANO"
+  // v2 — firma técnica (analista_ti) → Visto Bueno (directordti)
+  | "pendiente_visto_bueno"
+  | "aprobado"
+  | "en_revision";
+
+export type CodigoRol = "admin" | "analista_ti" | "directordti" | "auditor" | "solicitante";
+
+export interface Usuario {
+  id: number;
+  username: string;
+  nombre_completo: string;
+  email: string;
+  rol: CodigoRol | string;
+  rol_nombre: string;
+  permisos: string[];
+}
+
+interface Sesion {
+  token: string;
+  expira_en: string;
+  usuario: Usuario;
+}
+
+// La sesión vive en sessionStorage (se borra al cerrar la pestaña).
+const CLAVE_SESION = "compras-ti.sesion";
+export const EVENTO_SESION_EXPIRADA = "compras-ti:sesion-expirada";
+
+export function sesionActual(): Sesion | null {
+  try {
+    const sesion = JSON.parse(sessionStorage.getItem(CLAVE_SESION) ?? "null") as Sesion | null;
+    return sesion && new Date(sesion.expira_en) > new Date() ? sesion : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cerrarSesion(): void {
+  sessionStorage.removeItem(CLAVE_SESION);
+}
+
+/** Agrega ?token= a URLs que el navegador abre sin cabeceras (EventSource, enlaces de descarga). */
+export function conToken(url: string): string {
+  const token = sesionActual()?.token;
+  return token ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}` : url;
+}
 
 export interface Paso {
   paso_numero: number;
@@ -91,6 +136,14 @@ export interface ExpedienteResumen {
   ofertas_total: number;
   ofertas_pendientes_director: number;
   ofertas_en_escape: number;
+  // v2
+  categoria_compra: string;
+  codigo_insumo_obligatorio: boolean;
+  firmado_por: { id: number; username: string; nombre_completo: string } | null;
+  fecha_firma: string | null;
+  visto_bueno_por: { id: number; username: string; nombre_completo: string } | null;
+  fecha_visto_bueno: string | null;
+  observaciones_visto_bueno: string;
 }
 
 export interface ExpedienteDetalle extends ExpedienteResumen {
@@ -149,7 +202,14 @@ export class ErrorApi extends Error {
 }
 
 async function solicitar<T>(url: string, init?: RequestInit): Promise<T> {
-  const respuesta = await fetch(url, init);
+  const cabeceras = new Headers(init?.headers);
+  const token = sesionActual()?.token;
+  if (token) cabeceras.set("Authorization", `Bearer ${token}`);
+  const respuesta = await fetch(url, { ...init, headers: cabeceras });
+  if (respuesta.status === 401 && token) {
+    cerrarSesion();
+    window.dispatchEvent(new Event(EVENTO_SESION_EXPIRADA));
+  }
   if (!respuesta.ok) {
     let detalle = `HTTP ${respuesta.status}`;
     try {
@@ -165,6 +225,18 @@ async function solicitar<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  iniciarSesion: async (username: string, password: string): Promise<Sesion> => {
+    const r = await solicitar<{ access_token: string; expira_en: string; usuario: Usuario }>("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const sesion = { token: r.access_token, expira_en: r.expira_en, usuario: r.usuario };
+    sessionStorage.setItem(CLAVE_SESION, JSON.stringify(sesion));
+    return sesion;
+  },
+  firmarExpediente: (id: number) =>
+    solicitar<{ estado: string; hash_firma: string; hash_bitacora: string }>(`/api/expedientes/${id}/firmar`, { method: "POST" }),
   salud: () => solicitar<{ status: string; insumos: number; precedentes: number }>("/api/health"),
   crearExpediente: (datos: FormData) => solicitar<ProcesoCreado>("/api/expedientes", { method: "POST", body: datos }),
   crearOferta: (datos: FormData) => solicitar<ProcesoCreado>("/api/ofertas", { method: "POST", body: datos }),
@@ -182,5 +254,5 @@ export const api = {
       headers: { "Content-Type": "application/json", "X-Director-Token": clave },
       body: JSON.stringify(cuerpo),
     }),
-  urlStream: (id: number) => `/api/expedientes/${id}/stream`,
+  urlStream: (id: number) => conToken(`/api/expedientes/${id}/stream`),
 };

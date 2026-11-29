@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { EVENTO_SESION_EXPIRADA, api, cerrarSesion, sesionActual } from "./api";
 import { BandejaDirector } from "./pantallas/BandejaDirector";
+import { InicioSesion } from "./pantallas/InicioSesion";
 import { MonitorMultiagente } from "./pantallas/MonitorMultiagente";
 import { NuevoProceso } from "./pantallas/NuevoProceso";
 
@@ -16,10 +17,27 @@ export default function App() {
   const [pantalla, setPantalla] = useState<Pantalla>("nuevo");
   const [expedienteId, setExpedienteId] = useState<number | null>(null);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
+  const [sesion, setSesion] = useState(sesionActual);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
     api.salud().then(() => setBackendOk(true)).catch(() => setBackendOk(false));
   }, []);
+
+  useEffect(() => {
+    const expirada = () => {
+      setSesion(null);
+      setAviso("Su sesión expiró o ya no es válida: ingrese de nuevo.");
+    };
+    window.addEventListener(EVENTO_SESION_EXPIRADA, expirada);
+    return () => window.removeEventListener(EVENTO_SESION_EXPIRADA, expirada);
+  }, []);
+
+  const salir = () => {
+    cerrarSesion();
+    setSesion(null);
+    setAviso(null);
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
@@ -30,12 +48,20 @@ export default function App() {
             <p className="text-[11px] font-medium tracking-[0.2em] text-sky-200 uppercase">Gobierno de Guatemala · Dirección de Tecnologías de la Información</p>
             <h1 className="text-xl font-semibold">Compras TI — Especificaciones Técnicas y Dictámenes</h1>
           </div>
-          <span className="flex items-center gap-2 text-xs text-sky-100">
-            <span className={`h-2 w-2 rounded-full ${backendOk ? "bg-emerald-400" : backendOk === false ? "bg-red-400" : "bg-slate-400"}`} />
-            {backendOk ? "Sistema en línea" : backendOk === false ? "Backend no disponible" : "Verificando…"}
-          </span>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-sky-100">
+            {sesion && (
+              <span>
+                {sesion.usuario.nombre_completo} · <span className="font-semibold">{sesion.usuario.rol_nombre}</span>
+                <button onClick={salir} className="ml-3 underline hover:text-white">Cerrar sesión</button>
+              </span>
+            )}
+            <span className="flex items-center gap-2">
+              <span className={`h-2 w-2 rounded-full ${backendOk ? "bg-emerald-400" : backendOk === false ? "bg-red-400" : "bg-slate-400"}`} />
+              {backendOk ? "Sistema en línea" : backendOk === false ? "Backend no disponible" : "Verificando…"}
+            </span>
+          </div>
         </div>
-        <nav className="mx-auto flex max-w-7xl gap-1 px-6" aria-label="Pantallas">
+        {sesion && <nav className="mx-auto flex max-w-7xl gap-1 px-6" aria-label="Pantallas">
           {PANTALLAS.map((p) => (
             <button
               key={p.id}
@@ -49,11 +75,12 @@ export default function App() {
               {p.titulo}
             </button>
           ))}
-        </nav>
+        </nav>}
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-8">
-        {pantalla === "nuevo" && (
+        {!sesion && <InicioSesion aviso={aviso} alIniciar={() => { setSesion(sesionActual()); setAviso(null); }} />}
+        {sesion && pantalla === "nuevo" && (
           <NuevoProceso
             alCrear={(id) => {
               setExpedienteId(id);
@@ -61,8 +88,8 @@ export default function App() {
             }}
           />
         )}
-        {pantalla === "monitor" && <MonitorMultiagente expedienteId={expedienteId} alSeleccionar={setExpedienteId} />}
-        {pantalla === "bandeja" && <BandejaDirector expedienteInicial={expedienteId} />}
+        {sesion && pantalla === "monitor" && <MonitorMultiagente expedienteId={expedienteId} alSeleccionar={setExpedienteId} />}
+        {sesion && pantalla === "bandeja" && <BandejaDirector expedienteInicial={expedienteId} />}
       </main>
 
       <footer className="mx-auto max-w-7xl px-6 pb-8 text-xs text-slate-500">

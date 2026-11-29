@@ -278,6 +278,27 @@ INSUMOS: list[dict] = [
     },
 ]
 
+# Categoría de compra de cada insumo semilla (v2: regla condicional del código de insumo).
+# equipo_computo / accesorios ⇒ código obligatorio; software_licencias / desarrollo_servicios ⇒ opcional.
+CATEGORIA_POR_CODIGO: dict[str, str] = {
+    "70001": "equipo_computo", "70002": "equipo_computo", "70003": "equipo_computo", "70004": "equipo_computo",
+    "70005": "equipo_computo", "70006": "accesorios", "70007": "equipo_computo", "70008": "equipo_computo",
+    "70009": "desarrollo_servicios",
+    "71001": "equipo_computo", "71002": "equipo_computo", "71003": "equipo_computo", "71004": "equipo_computo",
+    "71005": "equipo_computo", "71006": "desarrollo_servicios", "71007": "desarrollo_servicios",
+    "72001": "equipo_computo", "72002": "software_licencias", "72003": "desarrollo_servicios",
+    "72004": "software_licencias", "72005": "accesorios", "72006": "desarrollo_servicios",
+    "73001": "software_licencias", "73002": "software_licencias", "73003": "desarrollo_servicios",
+    "73004": "software_licencias",
+}
+# Respaldo para insumos sin categoría explícita (p. ej. dados de alta antes de v2).
+CATEGORIA_POR_AREA: dict[str, str] = {
+    "soporte_hardware": "equipo_computo", "infraestructura_nube": "equipo_computo",
+    "ciberseguridad": "equipo_computo", "desarrollo_software": "desarrollo_servicios",
+}
+for _insumo in INSUMOS:
+    _insumo["categoria_compra"] = CATEGORIA_POR_CODIGO.get(_insumo["codigo_insumo"]) or CATEGORIA_POR_AREA[_insumo["area_tecnica"]]
+
 
 PRECEDENTES: list[dict] = [
     # ---------------------------------------------------------- 4 especificaciones sin marcas

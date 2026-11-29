@@ -83,6 +83,9 @@ export const ESTILO_ESTADO: Record<EstadoExpediente, string> = {
   OBSERVADO_POR_DIRECTOR: "bg-orange-50 text-orange-800 ring-orange-200",
   APROBADO_Y_FIRMADO: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   ESCAPE_HUMANO: "bg-red-50 text-red-800 ring-red-200",
+  pendiente_visto_bueno: "bg-amber-50 text-amber-800 ring-amber-200",
+  aprobado: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  en_revision: "bg-orange-50 text-orange-800 ring-orange-200",
 };
 
 export const AREA: Record<string, string> = {

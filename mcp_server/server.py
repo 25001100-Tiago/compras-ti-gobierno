@@ -57,7 +57,8 @@ async def _en_hilo(funcion: Callable[..., dict], *args: Any) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str) -> dict[str, Any]:
+async def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str,
+                               categoria_compra: str | None = None) -> dict[str, Any]:
     """Busca el código del Catálogo de Insumos (Guatecompras) que corresponde a un bien o servicio de TI.
 
     Realiza búsqueda híbrida (similitud semántica pgvector + similitud léxica pg_trgm) dentro del área
@@ -67,12 +68,14 @@ async def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str) -> dict
         descripcion_bien: descripción en lenguaje natural del bien/servicio (perfil de uso incluido,
             p. ej. "laptop liviana para directores" vs "estación de trabajo para programadores").
         area_tecnica: una de ciberseguridad, infraestructura_nube, desarrollo_software, soporte_hardware.
+        categoria_compra: equipo_computo / accesorios (código OBLIGATORIO) o software_licencias /
+            desarrollo_servicios (código OPCIONAL: si no hay uno aplicable no se exige revisión humana).
 
     Returns:
-        candidatos ordenados, codigo_recomendado (None si hay ambigüedad o baja confianza) y
-        requiere_revision_humana + motivo.
+        candidatos ordenados, codigo_recomendado (None si hay ambigüedad o baja confianza),
+        codigo_obligatorio y requiere_revision_humana + motivo.
     """
-    return await _en_hilo(herramientas.buscar_codigo_insumo, descripcion_bien, area_tecnica)
+    return await _en_hilo(herramientas.buscar_codigo_insumo, descripcion_bien, area_tecnica, 5, categoria_compra)
 
 
 @mcp.tool()

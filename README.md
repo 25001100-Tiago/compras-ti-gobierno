@@ -88,11 +88,45 @@ docker compose run --rm -e MCP_URL=http://mcp-server:8765/mcp backend python scr
 | `GET /api/expedientes[?bandeja=true]`, `GET /api/expedientes/{id}` | Consulta; `bandeja` = pendientes del Director |
 | `GET /api/expedientes/{id}/bitacora` | Pasos con hashes SHA-256 e integridad de la cadena |
 | `GET /api/expedientes/{id}/stream` | Server-Sent Events (`paso`, `estado`, `fin`; reconexión con `Last-Event-ID`) |
-| `POST /api/expedientes/{id}/revision-director` | `aprobar_y_firmar` / `solicitar_correccion` (cabecera `X-Director-Token` = `DIRECTOR_TOKEN` de `.env`) |
+| `POST /api/expedientes/{id}/revision-director` | `aprobar_y_firmar` / `solicitar_correccion` (JWT `directordti` + cabecera `X-Director-Token` = `DIRECTOR_TOKEN` de `.env`; aprobar la especificación exige la firma técnica previa) |
 | `GET /api/expedientes/{id}/especificacion.docx`, `GET /api/ofertas/{id}/dictamen.docx` | Word oficial (solo firmado) |
 
 El frontend (`http://localhost:5173`) tiene tres pantallas: **Nuevo Proceso**, **Monitor Multiagente en Vivo**
-y **Bandeja de Revisión y Firma del Director de TI**.
+y **Bandeja de Revisión y Firma del Director de TI** (v2: requiere iniciar sesión).
+
+## v2 · Roles (RBAC), firma técnica → Visto Bueno e insumos condicionales
+
+Toda la API (salvo `/api/health` y `/api/auth/login`) exige `Authorization: Bearer <jwt>`. El SSE y las
+descargas `.docx` aceptan también `?token=` porque `EventSource` y los enlaces no envían cabeceras.
+
+| Rol (`username` de prueba) | Puede |
+|---|---|
+| `admin` | CRUD de usuarios y roles, ABC de documentos RAG y de códigos de insumo; consulta |
+| `analista_ti` | Crear/procesar expedientes y ofertas, seleccionar código de insumo, **firmar técnicamente** |
+| `directordti` | **Vo.Bo.** final o devolución con observaciones; aprobar dictámenes |
+| `auditor` | Consultar expedientes y dictámenes; verificar la bitácora SHA-256 |
+| `solicitante` | Cargar el oficio inicial y consultar solo sus propios expedientes |
+
+La migración `0005` siembra los 5 roles y un usuario por rol. Contraseña: `USUARIOS_PRUEBA_PASSWORD` de `.env`;
+si está vacía y `DJANGO_DEBUG=1`, la de desarrollo `Pruebas.ComprasTI.2026`; en producción quedan sin contraseña
+utilizable hasta que el admin la asigne. **Cámbiela antes de exponer el sistema.**
+
+| Método y ruta | Uso |
+|---|---|
+| `POST /api/auth/login`, `GET /api/auth/me` | Token JWT (HS256, `JWT_EXPIRACION_MINUTOS`) y usuario/permisos |
+| `GET/POST /api/usuarios`, `GET/PUT/DELETE /api/usuarios/{id}` | Admin; `DELETE` = baja lógica; cambiar la contraseña invalida los tokens |
+| `GET/POST /api/roles`, `GET/PUT/DELETE /api/roles/{id}`, `GET /api/roles/permisos` | Admin; los 5 roles base no se borran ni cambian permisos |
+| `POST /api/expedientes/{id}/firmar` | Solo `analista_ti` → `pendiente_visto_bueno` (sella el hash del borrador) |
+| `POST /api/expedientes/{id}/visto-bueno` `{aprobado, observaciones}` | Solo `directordti`, tras la firma: `aprobado` o `en_revision` |
+| `PUT /api/expedientes/{id}/insumo` `{codigo_insumo, justificacion}` | El analista elige (o retira, si es opcional) el código antes de firmar |
+| `GET/POST /api/insumos`, `GET/PUT/DELETE /api/insumos/{id}` | Admin y analista; `DELETE` = baja lógica |
+| `GET /api/insumos/sugerencias?q=…&categoria=…` | Top 5 con descripción y puntaje (0–1) para el menú de selección |
+| `GET/POST /api/documentos-rag`, `GET/PUT/DELETE /api/documentos-rag/{id}` | Admin; recalcula el embedding |
+
+**Regla condicional del código de insumo:** el orquestador clasifica la compra en `equipo_computo`, `accesorios`,
+`software_licencias` o `desarrollo_servicios` (determinista por vocabulario; la propuesta del LLM solo decide
+si el vocabulario no es concluyente). Hardware ⇒ código obligatorio (sin código confiable: Salida de Escape).
+Software y servicios ⇒ se busca un código aplicable, pero su ausencia no bloquea el flujo ni la firma.
 
 ## Evaluación de calidad y auditoría (Fase 5)
 

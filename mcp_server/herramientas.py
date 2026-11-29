@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.embeddings import generar_embedding, normalizar_texto, similitud_coseno, similitud_lexica
-from core.models import AreaTecnica, CatalogoInsumo, DocumentoPrecedenteRAG
+from core.models import AreaTecnica, CatalogoInsumo, CategoriaCompra, DocumentoPrecedenteRAG, codigo_insumo_obligatorio
 
 PESO_SEMANTICO = 0.5
 PESO_LEXICO = 0.5
@@ -61,18 +61,136 @@ def _validar_area(area_tecnica: str) -> str | None:
     return area if area in AreaTecnica.values else None
 
 
-def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str, limite: int = 5) -> dict:
-    """Búsqueda híbrida (semántica + léxica) de códigos de insumo dentro de un área técnica."""
+# =========================================================================== categoría de compra (v2)
+# Vocabulario por categoría (texto normalizado: minúsculas y sin tildes). Gana la mención MÁS TEMPRANA,
+# que en español suele ser el núcleo del objeto ("Servicio de mantenimiento de computadoras" ⇒ servicio;
+# "Laptop con licencia de sistema operativo" ⇒ equipo).
+_VOCABULARIO_CATEGORIA: dict[str, re.Pattern] = {
+    CategoriaCompra.ACCESORIOS: re.compile(
+        r"\b(mouse|raton(es)?|teclados?|cables?|adaptador(es)?|cargador(es)?|diademas?|audifonos?|auriculares?|"
+        r"webcams?|camaras? web|docking|base(s)? de acoplamiento|hubs? usb|memorias? usb|discos? (duros? )?externos?|"
+        r"mochilas?|maletin(es)?|monitor(es)?|llaves? de (seguridad|autenticacion)|tokens? (fido|de autenticacion)|"
+        r"lector(es)? (biometrico|de huella|de tarjeta)s?|bocinas?|parlantes?|candados?|perifericos?|accesorios?)\b"),
+    CategoriaCompra.SOFTWARE_LICENCIAS: re.compile(
+        r"\b(licencia\w*|software|suscripci\w+|antivirus|edr|sistemas? operativos?|ofimatic\w*|saas|"
+        r"certificados? (digital|ssl|tls)\w*|plataformas? de (software|orquestacion|colaboracion)|aplicacion(es)?)\b"),
+    CategoriaCompra.DESARROLLO_SERVICIOS: re.compile(
+        r"\b(servicios?|desarrollo|consultori\w+|mantenimiento|capacitaci\w+|soporte tecnico|monitoreo|"
+        r"pruebas de penetracion|pentest\w*|auditoria|hosting|outsourcing|iaas|paas|nube publica|"
+        r"implementacion de (sistema|software|plataforma)\w*)\b"),
+    CategoriaCompra.EQUIPO_COMPUTO: re.compile(
+        r"\b(computadora\w*|computador(es)?|laptops?|portatil(es)?|desktops?|estacion(es)? de trabajo|workstations?|"
+        r"servidor(es)?|firewalls?|cortafuegos|switch(es)?|routers?|enrutador(es)?|puntos? de acceso|access points?|"
+        r"impresoras?|multifuncional(es)?|escaner(es)?|ups|tablets?|todo en uno|appliances?|"
+        r"(sistema|arreglo)s? de almacenamiento|almacenamiento (san|nas)|equipos? de (computo|red|comunicaciones))\b"),
+}
+# Sin vocabulario reconocible: categoría por área técnica (criterio conservador ⇒ código obligatorio).
+_CATEGORIA_POR_AREA = {
+    AreaTecnica.SOPORTE_HARDWARE: CategoriaCompra.EQUIPO_COMPUTO,
+    AreaTecnica.INFRAESTRUCTURA_NUBE: CategoriaCompra.EQUIPO_COMPUTO,
+    AreaTecnica.CIBERSEGURIDAD: CategoriaCompra.EQUIPO_COMPUTO,
+    AreaTecnica.DESARROLLO_SOFTWARE: CategoriaCompra.DESARROLLO_SERVICIOS,
+}
+
+
+def _validar_categoria(categoria: str | None) -> str | None:
+    valor = (categoria or "").strip().lower()
+    return valor if valor in CategoriaCompra.values else None
+
+
+def clasificar_categoria_compra(descripcion: str, area_tecnica: str = "") -> dict:
+    """Clasifica la compra en equipo_computo, accesorios, software_licencias o desarrollo_servicios.
+
+    Determinista: busca el vocabulario de cada categoría y elige la mención más temprana del texto; sin
+    coincidencias, usa la categoría por defecto del área técnica (o ``equipo_computo``). Informa si el
+    código de insumo es obligatorio para esa categoría.
+    """
+    texto = normalizar_texto(descripcion or "")
+    menciones: dict[str, dict] = {}
+    for categoria, patron in _VOCABULARIO_CATEGORIA.items():
+        m = patron.search(texto)
+        if m:
+            menciones[str(categoria)] = {"posicion": m.start(), "termino": m.group(0)}
+    if menciones:
+        categoria = min(menciones, key=lambda c: menciones[c]["posicion"])
+        metodo = "vocabulario"
+        motivo = f"Primera mención relevante: '{menciones[categoria]['termino']}'."
+    else:
+        area = _validar_area(area_tecnica)
+        categoria = str(_CATEGORIA_POR_AREA.get(area, CategoriaCompra.EQUIPO_COMPUTO))
+        metodo = "area_tecnica" if area else "por_defecto"
+        motivo = ("Sin vocabulario reconocible: categoría por defecto del área técnica." if area else
+                  "Sin vocabulario reconocible ni área: se asume equipo de cómputo (código obligatorio).")
+    return {
+        "categoria_compra": categoria,
+        "codigo_insumo_obligatorio": codigo_insumo_obligatorio(categoria),
+        "metodo": metodo,
+        "motivo": motivo,
+        "menciones": menciones,
+    }
+
+
+def sugerir_codigos_insumo(consulta: str, categoria_compra: str = "", area_tecnica: str = "",
+                           limite: int = 5) -> dict:
+    """Top-N de códigos de insumo activos para el menú interactivo, con descripción y puntaje híbrido.
+
+    Filtra por categoría y/o área si se indican (valores inválidos ⇒ ``error``).
+    """
+    if not (consulta or "").strip():
+        return {"error": "Indique el texto a buscar (q).", "sugerencias": []}
+    qs = CatalogoInsumo.objects.filter(activo=True)
+    if categoria_compra:
+        categoria = _validar_categoria(categoria_compra)
+        if not categoria:
+            return {"error": f"categoria inválida '{categoria_compra}'. Use: {', '.join(CategoriaCompra.values)}",
+                    "sugerencias": []}
+        qs = qs.filter(categoria_compra=categoria)
+    if area_tecnica:
+        area = _validar_area(area_tecnica)
+        if not area:
+            return {"error": f"area_tecnica inválida '{area_tecnica}'", "sugerencias": []}
+        qs = qs.filter(area_tecnica=area)
+    ranking = _ranking_hibrido(qs, consulta, ("nombre", "descripcion_tecnica"))[: max(1, min(limite, 20))]
+    return {
+        "consulta": consulta,
+        "categoria_compra": categoria_compra or None,
+        "sugerencias": [
+            {"id": i.pk, "codigo_insumo": i.codigo_insumo, "nombre": i.nombre,
+             "descripcion_tecnica": i.descripcion_tecnica, "renglon_presupuestario": i.renglon_presupuestario,
+             "area_tecnica": i.area_tecnica, "categoria_compra": i.categoria_compra,
+             "puntaje": p["total"], "detalle_puntaje": p}
+            for i, p in ranking
+        ],
+    }
+
+
+def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str, limite: int = 5,
+                         categoria_compra: str | None = None) -> dict:
+    """Búsqueda híbrida (semántica + léxica) de códigos de insumo dentro de un área técnica.
+
+    Regla condicional (v2) según ``categoria_compra``:
+    - ``equipo_computo`` / ``accesorios`` (o sin categoría): el código es **obligatorio**; baja confianza o
+      ambigüedad ⇒ ``requiere_revision_humana``.
+    - ``software_licencias`` / ``desarrollo_servicios``: el código es **opcional**; se busca uno aplicable
+      pero su ausencia NO bloquea ni marca error (``requiere_revision_humana`` = False).
+    """
+    categoria = _validar_categoria(categoria_compra) if categoria_compra else None
+    if categoria_compra and not categoria:
+        return {"error": f"categoria_compra inválida '{categoria_compra}'. Use: {', '.join(CategoriaCompra.values)}",
+                "candidatos": [], "codigo_recomendado": None, "requiere_revision_humana": True}
+    obligatorio = codigo_insumo_obligatorio(categoria)
     area = _validar_area(area_tecnica)
     if not area:
         return {"error": f"area_tecnica inválida '{area_tecnica}'. Use: {', '.join(AreaTecnica.values)}",
                 "candidatos": [], "codigo_recomendado": None, "requiere_revision_humana": True}
     if not (descripcion_bien or "").strip():
         return {"error": "descripcion_bien vacía", "candidatos": [], "codigo_recomendado": None,
-                "requiere_revision_humana": True}
+                "requiere_revision_humana": obligatorio, "categoria_compra": categoria,
+                "codigo_obligatorio": obligatorio}
 
     ranking = _ranking_hibrido(
-        CatalogoInsumo.objects.filter(area_tecnica=area), descripcion_bien, ("nombre", "descripcion_tecnica")
+        CatalogoInsumo.objects.filter(area_tecnica=area, activo=True), descripcion_bien,
+        ("nombre", "descripcion_tecnica"),
     )
     # Evita códigos genéricos duplicados: un candidato por código y por nombre normalizado.
     vistos_codigo: set[str] = set()
@@ -105,12 +223,17 @@ def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str, limite: int =
     elif ambiguo:
         motivo = (f"Los dos mejores candidatos difieren en {mejor - segundo:.3f} (< {MARGEN_AMBIGUEDAD}); "
                   "se requiere decisión humana para no asignar un código incorrecto.")
+    if motivo and not obligatorio:
+        motivo = (f"Código de insumo opcional para la categoría '{categoria}': {motivo} "
+                  "Se continúa sin código; el analista puede elegirlo de los candidatos.")
     return {
         "consulta": descripcion_bien,
         "area_tecnica": area,
+        "categoria_compra": categoria,
+        "codigo_obligatorio": obligatorio,
         "candidatos": candidatos,
         "codigo_recomendado": candidatos[0]["codigo_insumo"] if candidatos and confiable and not ambiguo else None,
-        "requiere_revision_humana": motivo is not None,
+        "requiere_revision_humana": motivo is not None and obligatorio,
         "motivo": motivo,
     }
 

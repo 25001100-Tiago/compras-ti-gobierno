@@ -21,7 +21,7 @@ from typing import Optional
 
 from django.db import transaction
 
-from core.models import CatalogoInsumo, ExpedienteCompra
+from core.models import CatalogoInsumo, ExpedienteCompra, codigo_insumo_obligatorio
 
 from . import prompts
 from .comun import (
@@ -44,6 +44,7 @@ class EstadoEspecificacion(EstadoBase, total=False):
     oficio: str
     clasificacion: dict
     area_tecnica: str
+    categoria_compra: str
     borrador: dict
     asignacion_insumo: dict
     auditoria: dict
@@ -68,10 +69,23 @@ def construir_grafo_especificacion(deps: Dependencias, checkpointer=None):
         salida = clasif.model_dump()
         if clasif.salida_de_escape:
             return _escape(salida, clasif.motivo_escape, {"clasificacion": salida})
+        # Regla condicional v2: primero se clasifica la categoría de compra (determinista; la propuesta del
+        # modelo solo se usa cuando el vocabulario no es concluyente).
+        from mcp_server.herramientas import clasificar_categoria_compra
+
+        determinista = clasificar_categoria_compra(clasif.bien_o_servicio or estado["oficio"], clasif.area_tecnica)
+        if determinista["metodo"] == "vocabulario" or not clasif.categoria_compra:
+            categoria, origen = determinista["categoria_compra"], f"determinista:{determinista['metodo']}"
+        else:
+            categoria, origen = clasif.categoria_compra, "modelo"
+        salida |= {"categoria_compra": categoria, "origen_categoria": origen,
+                   "categoria_propuesta_modelo": clasif.categoria_compra,
+                   "codigo_insumo_obligatorio": codigo_insumo_obligatorio(categoria)}
         ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(
-            area_tecnica=clasif.area_tecnica, estado=ExpedienteCompra.Estado.EN_PROCESO_AGENTES,
+            area_tecnica=clasif.area_tecnica, categoria_compra=categoria,
+            estado=ExpedienteCompra.Estado.EN_PROCESO_AGENTES,
         )
-        return salida, {"clasificacion": salida, "area_tecnica": clasif.area_tecnica}
+        return salida, {"clasificacion": salida, "area_tecnica": clasif.area_tecnica, "categoria_compra": categoria}
 
     # ------------------------------------------------------------------ 2-5. Expertos de dominio
     def crear_experto(area: str):
@@ -110,8 +124,12 @@ def construir_grafo_especificacion(deps: Dependencias, checkpointer=None):
     def agente_gestor_insumos(estado: dict, ctx: ContextoNodo):
         borrador = estado["borrador"]
         descripcion = borrador.get("descripcion_bien") or borrador.get("titulo", "")
-        resultado = ctx.herramienta("buscar_codigo_insumo", descripcion_bien=descripcion,
-                                    area_tecnica=estado["area_tecnica"])
+        categoria = estado.get("categoria_compra")
+        obligatorio = codigo_insumo_obligatorio(categoria)
+        argumentos = {"descripcion_bien": descripcion, "area_tecnica": estado["area_tecnica"]}
+        if categoria:
+            argumentos["categoria_compra"] = categoria
+        resultado = ctx.herramienta("buscar_codigo_insumo", **argumentos)
         candidatos = resultado.get("candidatos", [])
         codigos = [c["codigo_insumo"] for c in candidatos]
         codigo, metodo, justificacion = resultado.get("codigo_recomendado"), "herramienta", resultado.get("motivo") or ""
@@ -131,14 +149,27 @@ def construir_grafo_especificacion(deps: Dependencias, checkpointer=None):
             else:
                 justificacion = seleccion.motivo_escape or f"Código elegido fuera de los candidatos: {seleccion.codigo_insumo}"
 
-        insumo = CatalogoInsumo.objects.filter(codigo_insumo=codigo, area_tecnica=estado["area_tecnica"]).first() if codigo else None
+        insumo = (CatalogoInsumo.objects.filter(codigo_insumo=codigo, area_tecnica=estado["area_tecnica"],
+                                                activo=True).first() if codigo else None)
+        if insumo is None and not obligatorio:
+            # Software / servicios: el código es opcional ⇒ se continúa sin código y sin escalar.
+            asignacion = AsignacionInsumo(
+                salida_de_escape=False, categoria_compra=categoria, codigo_obligatorio=False, metodo="no_aplica",
+                candidatos_considerados=codigos,
+                justificacion=(f"Sin código de insumo aplicable con certeza para la categoría '{categoria}' "
+                               f"(opcional). {justificacion}").strip(),
+            )
+            ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(insumo_asignado=None)
+            return asignacion.model_dump(), {"asignacion_insumo": asignacion.model_dump()}
         if insumo is None:
             asignacion = AsignacionInsumo(salida_de_escape=True, candidatos_considerados=codigos,
+                                          categoria_compra=categoria, codigo_obligatorio=True,
                                           motivo_escape=f"No se pudo asignar un código de insumo con certeza. {justificacion}".strip())
             return _escape(asignacion.model_dump(), asignacion.motivo_escape, {"asignacion_insumo": asignacion.model_dump()})
         asignacion = AsignacionInsumo(
             salida_de_escape=False, codigo_insumo=insumo.codigo_insumo, nombre_insumo=insumo.nombre,
             renglon_presupuestario=insumo.renglon_presupuestario, metodo=metodo,
+            categoria_compra=categoria, codigo_obligatorio=obligatorio,
             candidatos_considerados=codigos, justificacion=justificacion,
         )
         ExpedienteCompra.objects.filter(pk=estado["expediente_id"]).update(insumo_asignado=insumo)
@@ -235,8 +266,10 @@ def ejecutar_grafo_especificacion(expediente: ExpedienteCompra, deps: Dependenci
 
     deps = deps or Dependencias.produccion()
     with transaction.atomic():
+        # Un borrador nuevo deja sin efecto la firma técnica y el Vo.Bo. de versiones anteriores.
         ExpedienteCompra.objects.filter(pk=expediente.pk).update(
             estado=ExpedienteCompra.Estado.EN_PROCESO_AGENTES, salida_de_escape_activa=False, motivo_salida_escape="",
+            firmado_por=None, fecha_firma=None, hash_firma="", visto_bueno_por=None, fecha_visto_bueno=None,
         )
     grafo = construir_grafo_especificacion(deps, checkpointer)
     observaciones = [f"Corrección solicitada por el Director de TI: {observaciones_director}"] if observaciones_director else []

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 AreaTecnicaLiteral = Literal["ciberseguridad", "infraestructura_nube", "desarrollo_software", "soporte_hardware"]
 AREAS_TECNICAS: tuple[str, ...] = ("ciberseguridad", "infraestructura_nube", "desarrollo_software", "soporte_hardware")
+CategoriaCompraLiteral = Literal["equipo_computo", "accesorios", "software_licencias", "desarrollo_servicios"]
 
 INSTRUCCION_ESCAPE = (
     "Si la información es ambigua, contradictoria o incompleta, NO inventes datos: deja vacíos los campos "
@@ -45,6 +46,11 @@ class ClasificacionOficio(SalidaAgente):
         default=None, description="Una de las 4 áreas tecnológicas; null si no es posible clasificar."
     )
     bien_o_servicio: str = Field(default="", description="Descripción breve y genérica (sin marcas) de lo solicitado.")
+    categoria_compra: Optional[CategoriaCompraLiteral] = Field(
+        default=None,
+        description="equipo_computo | accesorios | software_licencias | desarrollo_servicios. Propuesta del modelo; "
+                    "prevalece la clasificación determinista cuando reconoce el vocabulario.",
+    )
     cantidad: Optional[int] = Field(default=None, ge=1, description="Cantidad solicitada si el oficio la indica.")
     confianza: float = Field(default=0.0, ge=0, le=1)
     justificacion: str = ""
@@ -101,7 +107,9 @@ class AsignacionInsumo(SalidaAgente):
     codigo_insumo: Optional[str] = None
     nombre_insumo: str = ""
     renglon_presupuestario: str = ""
-    metodo: Literal["herramienta", "desambiguacion_llm", "ninguno"] = "ninguno"
+    categoria_compra: Optional[CategoriaCompraLiteral] = None
+    codigo_obligatorio: bool = True
+    metodo: Literal["herramienta", "desambiguacion_llm", "no_aplica", "ninguno"] = "ninguno"
     candidatos_considerados: list[str] = Field(default_factory=list)
     justificacion: str = ""
 

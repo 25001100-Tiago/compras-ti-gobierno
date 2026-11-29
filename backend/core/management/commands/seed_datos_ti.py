@@ -6,11 +6,13 @@ from django.db import transaction
 
 from core.datos_semilla import INSUMOS, PRECEDENTES
 from core.embeddings import generar_embedding
-from core.models import CatalogoInsumo, DocumentoPrecedenteRAG
+from core.models import CatalogoInsumo, DocumentoPrecedenteRAG, Rol, Usuario
+from core.rbac import sembrar_roles_y_usuarios
 
 
 class Command(BaseCommand):
-    help = "Carga (idempotente) insumos del Catálogo Nacional de Insumos de TI y precedentes RAG."
+    help = ("Carga (idempotente) insumos del Catálogo Nacional de Insumos de TI, precedentes RAG y los 5 roles "
+            "base con un usuario de prueba por rol.")
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -23,6 +25,7 @@ class Command(BaseCommand):
                     "nombre": datos["nombre"],
                     "renglon_presupuestario": datos["renglon_presupuestario"],
                     "area_tecnica": datos["area_tecnica"],
+                    "categoria_compra": datos["categoria_compra"],
                     "descripcion_tecnica": datos["descripcion_tecnica"],
                     "atributos_obligatorios": datos["atributos_obligatorios"],
                     "embedding": generar_embedding(texto),
@@ -46,6 +49,11 @@ class Command(BaseCommand):
             creados_p += int(creado)
             actualizados_p += int(not creado)
 
+        rbac = sembrar_roles_y_usuarios(Rol, Usuario)
+        self.stdout.write(
+            f"RBAC: {rbac['roles_creados']} roles y {rbac['usuarios_creados']} usuarios de prueba creados "
+            f"(total {Rol.objects.count()} roles, {Usuario.objects.count()} usuarios)."
+        )
         self.stdout.write(
             self.style.SUCCESS(
                 f"Insumos: {creados_i} creados, {actualizados_i} actualizados "

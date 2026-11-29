@@ -7,6 +7,7 @@ Base de datos:
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -132,6 +133,15 @@ AGENTES_AUTO_EJECUTAR = os.environ.get("AGENTES_AUTO_EJECUTAR", "0") == "1"
 # Clave que el Director de TI presenta (cabecera X-Director-Token) para aprobar/firmar. Vacía ⇒ firma deshabilitada.
 DIRECTOR_TOKEN = os.environ.get("DIRECTOR_TOKEN", "")
 MAX_TAMANO_ARCHIVO_MB = int(os.environ.get("MAX_TAMANO_ARCHIVO_MB", "20"))
+
+# --- RBAC y autenticación JWT (v2) ---
+# Sin JWT_SECRET se deriva una clave de 256 bits del SECRET_KEY (HS256 exige ≥ 32 bytes, RFC 7518 §3.2).
+JWT_SECRET = os.environ.get("JWT_SECRET", "") or hashlib.sha256(f"jwt:{SECRET_KEY}".encode()).hexdigest()
+JWT_EXPIRACION_MINUTOS = int(os.environ.get("JWT_EXPIRACION_MINUTOS", "480"))
+# Contraseña de los 5 usuarios de prueba sembrados (uno por rol). Sin variable: en DEBUG se usa la de
+# desarrollo; en producción los usuarios quedan con contraseña inutilizable hasta que el admin la asigne.
+USUARIOS_PRUEBA_PASSWORD = os.environ.get("USUARIOS_PRUEBA_PASSWORD", "")
+USUARIOS_PRUEBA_PASSWORD_DEV = "Pruebas.ComprasTI.2026"
 SSE_INTERVALO_SEGUNDOS = float(os.environ.get("SSE_INTERVALO_SEGUNDOS", "1.0"))
 
 LOGGING = {

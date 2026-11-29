@@ -52,7 +52,9 @@ Módulos clave:
 
 | Ruta | Contenido |
 |---|---|
-| `backend/core/models.py` | 5 modelos; `registrar_paso_bitacora`, `sellar_dictamen`, `verificar_integridad_expediente` |
+| `backend/core/models.py` | 7 modelos (incl. `Rol`/`Usuario`, tablas `roles`/`usuarios`); `CategoriaCompra` + `codigo_insumo_obligatorio`; `registrar_paso_bitacora` (con `usuario`/`accion`), `sellar_dictamen`, `verificar_integridad_expediente` |
+| `backend/core/rbac.py` | v2 · catálogo de permisos, 5 roles base + usuarios de prueba (`sembrar_roles_y_usuarios`), JWT HS256, `exigir_permiso` / `exigir_rol` |
+| `backend/api/auth.py` · `administracion.py` · `catalogos.py` | v2 · `/api/auth/login|me`; CRUD `/api/usuarios`, `/api/roles` (admin); ABC `/api/insumos` + `/api/insumos/sugerencias` (admin, analista_ti) y `/api/documentos-rag` (admin) |
 | `backend/core/embeddings.py` | Embeddings deterministas de 384 dims (feature hashing), sustituibles por un modelo real |
 | `backend/core/eventos.py` | Publicación/consumo de eventos Kafka (`expedientes.eventos`) |
 | `backend/documentos/extractor.py` | PDF/DOCX → secciones Markdown con página (docling → fallback PyMuPDF/python-docx) |
@@ -63,7 +65,7 @@ Módulos clave:
 | `backend/agentes/infraestructura.py` | `ChatOpenRouter`, cliente MCP, publicador Kafka, MLflow autolog, `instrumentar` (bitácora + evento por nodo) |
 | `backend/agentes/grafo_especificacion.py` | Orquestador → Experto (×4) → Gestor de insumos → Auditor anti-sesgo (≤ 2 re-redacciones) → Revisor final → pausa |
 | `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada) → Revisor final → pausa |
-| `backend/api/endpoints.py` | API Ninja: carga de oficios/ofertas → Kafka, consulta, bitácora, SSE `/stream`, `revision-director` (cabecera `X-Director-Token`), descargas `.docx` |
+| `backend/api/endpoints.py` | API Ninja (JWT obligatorio): carga de oficios/ofertas → Kafka, consulta por visibilidad de rol, bitácora, SSE `/stream` (`?token=`), `firmar` (analista_ti) → `visto-bueno` (directordti), `PUT /insumo`, `revision-director` (dictámenes; JWT directordti + `X-Director-Token`), descargas `.docx` |
 | `frontend/src/pantallas/` | Nuevo Proceso · Monitor Multiagente (SSE, 4 fases) · Bandeja de Revisión y Firma del Director |
 | `scripts/claude_cli_proxy.py` | Puente local OpenAI-compatible → `claude -p` (proveedor `LLM_PROVIDER=claude-cli`, puerto 8085, token obligatorio) |
 | `backend/agentes/simulado.py` | Agentes deterministas (modo `simulado`, sin API key) para evaluación y auditoría |
@@ -71,9 +73,16 @@ Módulos clave:
 | `scripts/auditoria_e2e.py` | Autoinspección del stack (servicios healthy, flujos e2e, Kafka, MLflow) |
 | `backend/agentes/comun.py` | Revisor final (Proxy DTI), pausa `interrupt` para el Director, Salida de Escape, ejecución/reanudación |
 
-Herramientas MCP: `buscar_codigo_insumo`, `auditar_sesgo_y_marcas`, `consultar_plantillas_rag`,
-`verificar_regla_producto_superior`. Si devuelven `requiere_revision_humana` / `salida_de_escape`,
-el agente debe activar la Salida de Escape en lugar de decidir por su cuenta.
+Herramientas MCP: `buscar_codigo_insumo` (acepta `categoria_compra`), `auditar_sesgo_y_marcas`,
+`consultar_plantillas_rag`, `verificar_regla_producto_superior`. Si devuelven `requiere_revision_humana` /
+`salida_de_escape`, el agente debe activar la Salida de Escape en lugar de decidir por su cuenta.
+`clasificar_categoria_compra` y `sugerir_codigos_insumo` (también en `mcp_server/herramientas.py`) son
+deterministas y se usan en proceso (orquestador y API); no amplían el contrato de 4 herramientas MCP.
+
+Roles (v2, tabla `roles`, sembrados por la migración `0005` y `seed_datos_ti`, un usuario de prueba por rol con
+`username` = código): `admin` (usuarios, roles, ABC RAG e insumos), `analista_ti` (crea/procesa expedientes,
+selecciona insumos, **firma técnica**), `directordti` (**Vo.Bo.** o devolución; dictámenes), `auditor` (consulta y
+verificación SHA-256), `solicitante` (carga oficios y consulta solo los propios).
 
 ## 2. Reglas de gobernanza (NO negociables)
 
@@ -84,7 +93,11 @@ el agente debe activar la Salida de Escape en lugar de decidir por su cuenta.
    emitir cualquier documento final. Nunca se edita ni se borra un registro de bitácora.
 2. **Revisión humana obligatoria.** Ningún documento se considera oficial hasta que el **Director de TI**
    lo revise y apruebe (`aprobado_por_director=True`, `fecha_firma_director`, `hash_firma_director`).
-   Los agentes solo producen *borradores* en estado `PENDIENTE_REVISION_DIRECTOR`.
+   Los agentes solo producen *borradores* en estado `PENDIENTE_REVISION_DIRECTOR`. La especificación sigue la
+   secuencia obligatoria **firma técnica** (`analista_ti` → `pendiente_visto_bueno`, sella el hash del borrador)
+   → **Vo.Bo.** (`directordti` → `aprobado`, o `en_revision` con observaciones y la firma queda sin efecto).
+   Quien firma no puede dar el Vo.Bo. Cada acción humana se registra en bitácora con `usuario`, `rol_usuario`
+   y `accion`, copiados en `salida_estructurada['actor_humano']` para quedar cubiertos por el hash.
 3. **Cero alucinaciones.**
    - **RAG**: las especificaciones y dictámenes se fundamentan en `DocumentoPrecedenteRAG` y
      `CatalogoInsumo`; cada afirmación de un dictamen cita `pagina_evidencia` de la oferta.
@@ -95,11 +108,16 @@ el agente debe activar la Salida de Escape en lugar de decidir por su cuenta.
      y el expediente pasa a `ESCAPE_HUMANO`. Es preferible escalar que inventar.
 4. **Especificaciones sin marcas.** Prohibido mencionar marcas o modelos registrados salvo excepción de
    compatibilidad justificada por escrito (herramienta `auditar_sesgo_y_marcas`).
-5. **Regla de producto superior.** Una característica ofertada que supera el mínimo exigido se califica
+5. **Regla condicional del código de insumo.** El orquestador clasifica la compra (`equipo_computo`,
+   `accesorios`, `software_licencias`, `desarrollo_servicios`). Hardware (equipo/accesorios, o sin clasificar) ⇒
+   código **obligatorio** (sin código confiable ⇒ Salida de Escape; no se firma sin código). Software/servicios ⇒
+   código **opcional**: se busca, pero su ausencia no bloquea ni escala.
+6. **Regla de producto superior.** Una característica ofertada que supera el mínimo exigido se califica
    `SUPERA_VALIDO` y cuenta como cumplimiento. Dictamen binario: `SI_CUMPLE` solo si todos los ítems son
    `CUMPLE` o `SUPERA_VALIDO`; un solo `NO_CUMPLE` produce `NO_CUMPLE`.
-6. **Datos sensibles.** Secretos solo en `.env` (nunca en Git). Las ofertas se tratan como información
-   confidencial del proceso de compra.
+7. **Datos sensibles y acceso.** Secretos solo en `.env` (nunca en Git). Las ofertas se tratan como información
+   confidencial del proceso de compra. Toda ruta de la API (salvo `/api/health` y `/api/auth/login`) exige JWT;
+   las pruebas usan los usuarios de prueba vía `tests/conftest.py` (`client` = `analista_ti`, `auth_de("<rol>")`).
 
 ## 3. Convenciones de código
 

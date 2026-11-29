@@ -10,6 +10,7 @@ from docx import Document
 
 from agentes.grafo_dictamen import ejecutar_grafo_dictamen
 from agentes.grafo_especificacion import ejecutar_grafo_especificacion
+from conftest import auth_de
 from core.models import BitacoraGobernanza, EvaluacionOferta, ExpedienteCompra
 from test_flujo_multiagente import (
     ESPEC_APROBADA, ITEMS_SUPERIORES, OFERTA_SUPERIOR, OFICIO_CON_MARCA, deps_mock, guion_evaluador,
@@ -76,7 +77,10 @@ def _texto_docx(contenido: bytes) -> str:
     return "\n".join(partes)
 
 
-def _revision(client, expediente_id: int, cabeceras=CABECERA_DIRECTOR, **cuerpo):
+def _revision(client, expediente_id: int, cabeceras=None, **cuerpo):
+    # v2: la revisión exige el JWT del rol directordti además de X-Director-Token. Con ``cabeceras`` explícitas
+    # se usa la identidad por defecto del cliente (analista_ti).
+    cabeceras = {**CABECERA_DIRECTOR, **auth_de("directordti")} if cabeceras is None else cabeceras
     datos = {"accion": "aprobar_y_firmar", "nombre_director": "Ing. Directora de TI", **cuerpo}
     return client.post(f"/api/expedientes/{expediente_id}/revision-director", data=json.dumps(datos),
                        content_type="application/json", **cabeceras)
@@ -190,10 +194,14 @@ def test_flujo_especificacion_monitoreo_sse_firma_y_descarga_docx(client, evento
     assert client.get(f"/api/expedientes/{expediente_id}/especificacion.docx").status_code == 409
     assert _revision(client, expediente_id, cabeceras={}).status_code == 403
     assert _revision(client, expediente_id, cabeceras={"HTTP_X_DIRECTOR_TOKEN": "otra"}).status_code == 403
+    # v2: secuencia obligatoria — sin la firma técnica del analista no hay aprobación del Director.
+    sin_firma = _revision(client, expediente_id)
+    assert sin_firma.status_code == 409 and "firma técnica" in sin_firma.json()["detail"]
+    assert client.post(f"/api/expedientes/{expediente_id}/firmar").status_code == 200  # cliente = analista_ti
     r = _revision(client, expediente_id)
     assert r.status_code == 200, r.content
     firma = r.json()
-    assert firma["estado"] == "APROBADO_Y_FIRMADO" and firma["integridad_bitacora"] is True
+    assert firma["estado"] == "aprobado" and firma["integridad_bitacora"] is True
     assert len(firma["hash_firma_director"]) == 64
     assert firma["url_descarga"] == f"/api/expedientes/{expediente_id}/especificacion.docx"
     assert _revision(client, expediente_id).status_code == 409  # ya no está pendiente
