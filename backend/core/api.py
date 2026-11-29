@@ -29,6 +29,7 @@ def health(request):
         "base_datos": connection.vendor,
         "insumos": CatalogoInsumo.objects.count(),
         "precedentes": DocumentoPrecedenteRAG.objects.count(),
-        "precedentes_especificacion": DocumentoPrecedenteRAG.objects.filter(tipo_documento="especificacion").count(),
-        "precedentes_dictamen": DocumentoPrecedenteRAG.objects.filter(tipo_documento="dictamen").count(),
+        "precedentes_especificacion": DocumentoPrecedenteRAG.objects.filter(
+            tipo_documento="plantilla_especificacion").count(),
+        "precedentes_dictamen": DocumentoPrecedenteRAG.objects.filter(tipo_documento="plantilla_dictamen").count(),
     }

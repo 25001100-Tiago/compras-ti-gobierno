@@ -16,6 +16,7 @@ from decimal import Decimal
 
 import pytest
 
+from agentes.comun import AprobacionSinFirmaTecnica
 from agentes.esquemas import (
     BorradorEspecificacion, ClasificacionOficio, DecisionDirector, ResultadoEvaluacion, SalidaAgente,
 )
@@ -65,7 +66,17 @@ Memoria RAM: 16 GB. Procesador de 8 núcleos.
 
 
 # =========================================================================== guiones mock
+MOTIVO_FIREWALL = ("Integración con la consola de gestión centralizada y las políticas de seguridad perimetral "
+                   "vigentes en la red institucional.")
+REQUISITO_FIREWALL = ("Firewall de nueva generación administrable por estándares abiertos (SNMPv3, NETCONF, syslog) "
+                      "e interoperable con la consola de gestión de políticas institucional vigente")
+
+
 def _respuesta_por_defecto(rol: str, esquema, ctx: dict) -> dict:
+    if esquema.__name__ == "PropuestaJustificacionTecnica":  # v2: subflujo de marcas del oficio
+        return {"salida_de_escape": False, "motivo_tecnico": MOTIVO_FIREWALL, "categoria_motivo": "compatibilidad",
+                "requisitos_neutrales": [{"marca": m["marca"], "requisito_funcional": REQUISITO_FIREWALL}
+                                         for m in ctx["marcas_detectadas"]]}
     if esquema.__name__ == "RevisionFinalLLM":
         return {"salida_de_escape": False, "consistente_con_rag": True,
                 "resumen_ejecutivo": "Documento consistente con los precedentes aprobados.",
@@ -184,6 +195,16 @@ def _roles(expediente) -> list[str]:
     return list(BitacoraGobernanza.objects.filter(expediente=expediente).values_list("agente_rol", flat=True))
 
 
+def aprobar_justificacion_api(client, expediente_id: int, rol: str = "directordti"):
+    """v2: un oficio con marcas exige aprobar su Justificación Técnica antes de la firma técnica."""
+    from conftest import auth_de
+
+    r = client.post(f"/api/expedientes/{expediente_id}/justificacion-tecnica/aprobar", data="{}",
+                    content_type="application/json", **auth_de(rol))
+    assert r.status_code == 200, r.content
+    return r.json()
+
+
 # =========================================================================== contratos
 def test_contrato_exige_motivo_cuando_hay_salida_de_escape():
     with pytest.raises(ValueError, match="motivo_escape"):
@@ -240,8 +261,9 @@ def test_especificacion_corrige_automaticamente_marca_infiltrada(expediente_ofic
 
     # Bitácora: un paso por nodo, encadenado e íntegro; el primer audit registró la marca detectada.
     assert _roles(expediente_oficio) == [
-        "agente_orquestador", "agente_experto_ciberseguridad", "agente_gestor_insumos", "agente_auditor_compras",
-        "agente_experto_ciberseguridad", "agente_gestor_insumos", "agente_auditor_compras", "agente_revisor_final",
+        "agente_orquestador", "agente_justificacion_tecnica", "agente_experto_ciberseguridad", "agente_gestor_insumos",
+        "agente_auditor_compras", "agente_experto_ciberseguridad", "agente_gestor_insumos", "agente_auditor_compras",
+        "agente_revisor_final",
     ]
     primer_audit = BitacoraGobernanza.objects.filter(expediente=expediente_oficio,
                                                      agente_rol="agente_auditor_compras").first()
@@ -258,13 +280,14 @@ def test_especificacion_corrige_automaticamente_marca_infiltrada(expediente_ofic
     assert [e["hash_actual"] for e in eventos] == estado["hashes_bitacora"]
     assert all(e["tipo"] == "AVANCE_AGENTE" and e["grafo"] == "grafo_especificacion" for e in eventos)
 
-    # El Director de TI reanuda el grafo y firma.
-    final = ejecucion.reanudar(DecisionDirector(aprobado=True, nombre_director="Ing. Directora de TI"))
-    assert final["estado_flujo"] == "APROBADO_Y_FIRMADO"
+    # v2: ni siquiera desde código se aprueba sin la firma técnica previa del analista_ti (ver
+    # tests/test_v2_bloque_b.py para el flujo completo firma → reanudar).
+    with pytest.raises(AprobacionSinFirmaTecnica, match="firma técnica"):
+        ejecucion.reanudar(DecisionDirector(aprobado=True, nombre_director="Ing. Directora de TI"))
+    assert ejecucion.pausado
     expediente_oficio.refresh_from_db()
-    assert expediente_oficio.aprobado_por_director is True
-    assert len(expediente_oficio.hash_firma_director) == 64
-    assert _roles(expediente_oficio)[-1] == "director_ti"
+    assert expediente_oficio.aprobado_por_director is False
+    assert _roles(expediente_oficio)[-1] == "agente_revisor_final"
     assert BitacoraGobernanza.verificar_integridad_expediente(expediente_oficio.pk)
 
 

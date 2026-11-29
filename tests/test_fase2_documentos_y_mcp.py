@@ -317,19 +317,25 @@ def test_auditar_aprueba_especificacion_neutral():
     assert r["aprobado"] is True and r["total_hallazgos"] == 0
 
 
-def test_auditar_respeta_excepcion_de_compatibilidad_justificada():
+def test_auditar_modo_heredado_respeta_excepcion_pero_el_estricto_la_bloquea():
     espec = _espec_valida()
     espec["caracteristicas"].append({"caracteristica": "Integración",
                                      "especificacion_minima": "Compatible con el directorio Microsoft Active Directory existente"})
-    sin_justificar = herramientas.auditar_sesgo_y_marcas(json.dumps(espec))
+    sin_justificar = herramientas.auditar_sesgo_y_marcas(json.dumps(espec), permitir_excepciones=True)
     assert sin_justificar["aprobado"] is False
     espec["excepciones_compatibilidad"] = [{
         "marca": "Microsoft",
         "justificacion": "El directorio institucional existente opera sobre esta plataforma; migrarlo no es viable.",
     }]
-    justificado = herramientas.auditar_sesgo_y_marcas(json.dumps(espec))
-    assert justificado["aprobado"] is True
+    justificado = herramientas.auditar_sesgo_y_marcas(json.dumps(espec), permitir_excepciones=True)
+    assert justificado["aprobado"] is True and justificado["modo"] == "con_excepciones"
     assert justificado["excepciones_aplicadas"][0]["marca"] == "Microsoft"
+    # v2 (defecto): documento final 100 % sin marcas, ni siquiera justificadas ni dentro de las excepciones.
+    estricto = herramientas.auditar_sesgo_y_marcas(json.dumps(espec))
+    assert estricto["aprobado"] is False and estricto["modo"] == "estricto"
+    campos = {h["campo"] for h in estricto["hallazgos"] if h["tipo"] == "marca"}
+    assert any(c.startswith("$.excepciones_compatibilidad") for c in campos)
+    assert any(c.startswith("$.caracteristicas") for c in campos)
 
 
 def test_auditar_no_confunde_palabras_comunes_con_marcas():
@@ -388,8 +394,9 @@ def test_auditar_json_invalido():
 def test_consultar_plantillas_rag_recupera_precedente_mas_similar(semilla, area, requerimiento, titulo):
     r = herramientas.consultar_plantillas_rag(area, requerimiento)
     assert r["precedentes"][0]["titulo"].startswith(titulo)
-    assert all(p["tipo_documento"] == "especificacion" for p in r["precedentes"])
+    assert all(p["tipo_documento"] == "plantilla_especificacion" for p in r["precedentes"])
     assert "Especificación mínima" in r["precedentes"][0]["contenido_markdown"]
+    assert r["precedentes"][0]["fragmentos_relevantes"]  # v2: fragmentos del índice vectorial
 
 
 @pytest.mark.django_db

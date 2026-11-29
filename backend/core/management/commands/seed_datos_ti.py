@@ -7,6 +7,7 @@ from django.db import transaction
 from core.datos_semilla import INSUMOS, PRECEDENTES
 from core.embeddings import generar_embedding
 from core.models import CatalogoInsumo, DocumentoPrecedenteRAG, Rol, Usuario
+from core.rag import indexar_documento
 from core.rbac import sembrar_roles_y_usuarios
 
 
@@ -36,16 +37,18 @@ class Command(BaseCommand):
 
         creados_p = actualizados_p = 0
         for datos in PRECEDENTES:
-            _, creado = DocumentoPrecedenteRAG.objects.update_or_create(
+            doc, creado = DocumentoPrecedenteRAG.objects.update_or_create(
                 titulo=datos["titulo"],
                 defaults={
                     "tipo_documento": datos["tipo_documento"],
                     "area_tecnica": datos["area_tecnica"],
                     "contenido_markdown": datos["contenido_markdown"],
                     "metadatos": datos["metadatos"],
-                    "embedding": generar_embedding(f"{datos['titulo']}\n{datos['contenido_markdown']}"),
+                    "version": datos.get("version", "1.0"),
+                    "activo": True,
                 },
             )
+            indexar_documento(doc)  # fragmentos + vectores en el índice
             creados_p += int(creado)
             actualizados_p += int(not creado)
 

@@ -76,11 +76,13 @@ def test_seed_pobla_insumos_diferenciados_y_precedentes_sin_duplicar():
     assert CatalogoInsumo.objects.filter(embedding__isnull=True).count() == 0
 
     assert precedentes_1 == 8
-    assert DocumentoPrecedenteRAG.objects.filter(tipo_documento="especificacion").count() == 4
-    assert DocumentoPrecedenteRAG.objects.filter(tipo_documento="dictamen").count() == 4
+    assert DocumentoPrecedenteRAG.objects.filter(tipo_documento="plantilla_especificacion").count() == 4
+    assert DocumentoPrecedenteRAG.objects.filter(tipo_documento="plantilla_dictamen").count() == 4
+    # v2: la semilla queda indexada en el índice vectorial (fragmentos), sin duplicar al re-sembrar.
+    assert all(d.estado_indexacion == "indexado" and d.fragmentos.exists() for d in DocumentoPrecedenteRAG.objects.all())
     # Al menos un dictamen histórico aplica la regla de producto superior con "SÍ CUMPLE".
     superiores = [
-        d for d in DocumentoPrecedenteRAG.objects.filter(tipo_documento="dictamen")
+        d for d in DocumentoPrecedenteRAG.objects.filter(tipo_documento="plantilla_dictamen")
         if d.metadatos.get("regla_producto_superior") and d.metadatos.get("dictamen") == "SI_CUMPLE"
     ]
     assert superiores and all("SUPERA_VALIDO" in d.contenido_markdown for d in superiores)

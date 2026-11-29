@@ -99,6 +99,42 @@ def _clasificar(oficio: str) -> tuple[str | None, float]:
     return (mejor, puntajes[mejor] / total) if total else (None, 0.0)
 
 
+# ---------------------------------------------------------------------------- justificación técnica
+_MOTIVOS = [
+    (re.compile(r"tenant|identidad institucional|directorio|integraci[oó]n nativa|compatib\w+|infraestructura (actual|existente)",
+                re.I), "compatibilidad"),
+    (re.compile(r"continuidad|sin interrupci[oó]n", re.I), "continuidad_operativa"),
+    (re.compile(r"estandariza\w*|pol[ií]tica de seguridad|est[aá]ndar de seguridad", re.I), "estandarizacion_seguridad"),
+]
+
+
+def _justificacion_tecnica(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Toma del oficio la oración que motiva la compatibilidad (sin inventar) y traduce cada marca a un requisito
+    funcional neutral. Sin motivo en el oficio, lo deja vacío para que lo documente el analista."""
+    oraciones = re.split(r"(?<=[.;])\s+|\n", ctx["oficio"])
+    motivo, categoria = "", None
+    for oracion in oraciones:
+        for patron, cat in _MOTIVOS:
+            if patron.search(oracion):
+                motivo, categoria = oracion.strip(), cat
+                break
+        if motivo:
+            break
+    tenant = bool(re.search(r"tenant|identidad institucional", ctx["oficio"], re.I))
+    requisitos = []
+    for m in ctx.get("marcas_detectadas") or []:
+        base = neutralizar(m["fragmento"]) or "solución"
+        if tenant:
+            requisito = (f"{base} con integración nativa y sincronización directa con el tenant de identidad "
+                         "institucional vigente")
+        else:
+            requisito = (f"{base} con interoperabilidad e integración nativa con la plataforma institucional vigente, "
+                         "verificable mediante estándares abiertos")
+        requisitos.append({"marca": m["marca"], "requisito_funcional": requisito[:1].upper() + requisito[1:]})
+    return {"salida_de_escape": False, "motivo_tecnico": motivo, "categoria_motivo": categoria,
+            "requisitos_neutrales": requisitos}
+
+
 # ---------------------------------------------------------------------------- evaluador de ofertas
 def _palabras_clave(caracteristica: str) -> list[str]:
     vacias = {"del", "de", "la", "el", "los", "las", "para", "con", "por", "minimo", "maximo", "tecnico", "tecnica"}
@@ -154,6 +190,9 @@ def guion_principal(rol: str, esquema, ctx: dict[str, Any]) -> dict[str, Any]:
                 "bien_o_servicio": neutralizar(objeto_del_oficio(ctx["oficio"])), "cantidad": _cantidad(ctx["oficio"]),
                 "justificacion": "Clasificación por vocabulario técnico (modo simulado)."}
 
+    if rol == "agente_justificacion_tecnica":
+        return _justificacion_tecnica(ctx)
+
     if rol.startswith("agente_experto_"):
         oficio = ctx["oficio"]
         reqs = requisitos_del_oficio(oficio)
@@ -163,6 +202,8 @@ def guion_principal(rol: str, esquema, ctx: dict[str, Any]) -> dict[str, Any]:
         limpiar = neutralizar if corregir else (lambda t: t)  # 1.er borrador: copia literal (fuga típica de marcas)
         caracteristicas = [{"caracteristica": limpiar(r["caracteristica"]), "especificacion_minima": limpiar(r["especificacion_minima"])}
                            for r in reqs if not _norm(r["caracteristica"]).startswith("garant")]
+        caracteristicas += [{"caracteristica": "Compatibilidad e interoperabilidad", "especificacion_minima": req}
+                            for req in ctx.get("requisitos_compatibilidad") or []]
         garantia = next((r["especificacion_minima"] for r in reqs if _norm(r["caracteristica"]).startswith("garant")), "")
         objeto = objeto_del_oficio(oficio)
         plazo = re.search(r"plazo\s+de\s+entrega[^.\n]*", oficio, re.I)

@@ -79,29 +79,33 @@ async def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str,
 
 
 @mcp.tool()
-async def auditar_sesgo_y_marcas(especificacion_json: str) -> dict[str, Any]:
-    """Audita una especificación técnica (JSON) contra sesgos que limitan la libre competencia.
+async def auditar_sesgo_y_marcas(especificacion_json: str, permitir_excepciones: bool = False) -> dict[str, Any]:
+    """Audita una especificación técnica o un dictamen (JSON) contra sesgos que limitan la libre competencia.
 
     Detecta: menciones a marcas o líneas de producto registradas (Intel, AMD, Cisco, Fortinet, Dell, HP,
-    Microsoft, etc.) salvo excepciones de compatibilidad justificadas en
-    ``excepciones_compatibilidad: [{"marca": ..., "justificacion": ...}]``; plazos irrealizables
-    (entrega inmediata, < 3 días, disponibilidad 100 %); y contradicciones técnicas.
+    Microsoft, etc.), plazos irrealizables (entrega inmediata, < 3 días, disponibilidad 100 %) y
+    contradicciones técnicas. Modo ESTRICTO por defecto (documentos finales: ninguna marca, ni siquiera en
+    ``excepciones_compatibilidad``; la compatibilidad se documenta en el anexo de Justificación Técnica).
+    ``permitir_excepciones=True`` reproduce el modo heredado que exime marcas justificadas.
 
     Returns:
         aprobado (False si hay hallazgos de severidad alta), hallazgos con campo/fragmento/sugerencia y
         excepciones_aplicadas.
     """
-    return await _en_hilo(herramientas.auditar_sesgo_y_marcas, especificacion_json)
+    return await _en_hilo(herramientas.auditar_sesgo_y_marcas, especificacion_json, permitir_excepciones)
 
 
 @mcp.tool()
-async def consultar_plantillas_rag(area_tecnica: str, requerimiento: str) -> dict[str, Any]:
-    """Recupera las especificaciones técnicas históricas aprobadas más similares al requerimiento.
+async def consultar_plantillas_rag(area_tecnica: str, requerimiento: str,
+                                   tipo_documento: str = "plantilla_especificacion") -> dict[str, Any]:
+    """Recupera los documentos RAG activos e indexados más similares al requerimiento.
 
-    Usa búsqueda híbrida sobre DocumentoPrecedenteRAG del área técnica (con respaldo en todo el acervo
-    si el área no tiene precedentes). Use el contenido devuelto como base y cite el título del precedente.
+    Búsqueda híbrida sobre los documentos del área técnica (con respaldo en todo el acervo si el área no tiene
+    documentos) y, para cada uno, los fragmentos indexados más relevantes del índice vectorial.
+    ``tipo_documento``: plantilla_especificacion (defecto), plantilla_dictamen, normativa o guia_tecnica.
+    Use el contenido devuelto como base y cite el título del documento.
     """
-    return await _en_hilo(herramientas.consultar_plantillas_rag, area_tecnica, requerimiento)
+    return await _en_hilo(herramientas.consultar_plantillas_rag, area_tecnica, requerimiento, 3, tipo_documento)
 
 
 @mcp.tool()

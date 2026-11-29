@@ -304,7 +304,7 @@ PRECEDENTES: list[dict] = [
     # ---------------------------------------------------------- 4 especificaciones sin marcas
     {
         "titulo": "ET-2025-014 Estaciones de trabajo para la Unidad de Desarrollo",
-        "tipo_documento": "especificacion",
+        "tipo_documento": "plantilla_especificacion",
         "area_tecnica": "soporte_hardware",
         "metadatos": {"anio": 2025, "codigo_insumo": "70001", "aprobado_por_director": True},
         "contenido_markdown": """# Especificación Técnica ET-2025-014
@@ -325,7 +325,7 @@ PRECEDENTES: list[dict] = [
     },
     {
         "titulo": "ET-2025-021 Firewall perimetral de nueva generación",
-        "tipo_documento": "especificacion",
+        "tipo_documento": "plantilla_especificacion",
         "area_tecnica": "ciberseguridad",
         "metadatos": {"anio": 2025, "codigo_insumo": "72001", "aprobado_por_director": True},
         "contenido_markdown": """# Especificación Técnica ET-2025-021
@@ -346,7 +346,7 @@ PRECEDENTES: list[dict] = [
     },
     {
         "titulo": "ET-2025-030 Switch core capa 3 para centro de datos",
-        "tipo_documento": "especificacion",
+        "tipo_documento": "plantilla_especificacion",
         "area_tecnica": "infraestructura_nube",
         "metadatos": {"anio": 2025, "codigo_insumo": "71003", "aprobado_por_director": True},
         "contenido_markdown": """# Especificación Técnica ET-2025-030
@@ -365,7 +365,7 @@ PRECEDENTES: list[dict] = [
     },
     {
         "titulo": "ET-2025-042 Servicio de desarrollo del sistema de expedientes",
-        "tipo_documento": "especificacion",
+        "tipo_documento": "plantilla_especificacion",
         "area_tecnica": "desarrollo_software",
         "metadatos": {"anio": 2025, "codigo_insumo": "73003", "aprobado_por_director": True},
         "contenido_markdown": """# Especificación Técnica ET-2025-042
@@ -385,7 +385,7 @@ PRECEDENTES: list[dict] = [
     # ---------------------------------------------------------- 4 dictámenes técnicos
     {
         "titulo": "DT-2025-014-A Dictamen oferta estaciones de trabajo (producto superior)",
-        "tipo_documento": "dictamen",
+        "tipo_documento": "plantilla_dictamen",
         "area_tecnica": "soporte_hardware",
         "metadatos": {"anio": 2025, "dictamen": "SI_CUMPLE", "regla_producto_superior": True},
         "contenido_markdown": """# Dictamen Técnico DT-2025-014-A
@@ -405,7 +405,7 @@ de operación; se aplica la regla de producto superior.
     },
     {
         "titulo": "DT-2025-021-B Dictamen oferta firewall (throughput superior)",
-        "tipo_documento": "dictamen",
+        "tipo_documento": "plantilla_dictamen",
         "area_tecnica": "ciberseguridad",
         "metadatos": {"anio": 2025, "dictamen": "SI_CUMPLE", "regla_producto_superior": True},
         "contenido_markdown": """# Dictamen Técnico DT-2025-021-B
@@ -423,7 +423,7 @@ de operación; se aplica la regla de producto superior.
     },
     {
         "titulo": "DT-2025-030-C Dictamen oferta switch core (no cumple uplinks)",
-        "tipo_documento": "dictamen",
+        "tipo_documento": "plantilla_dictamen",
         "area_tecnica": "infraestructura_nube",
         "metadatos": {"anio": 2025, "dictamen": "NO_CUMPLE", "regla_producto_superior": False},
         "contenido_markdown": """# Dictamen Técnico DT-2025-030-C
@@ -441,7 +441,7 @@ de operación; se aplica la regla de producto superior.
     },
     {
         "titulo": "DT-2025-042-D Dictamen oferta desarrollo de software (equipo superior)",
-        "tipo_documento": "dictamen",
+        "tipo_documento": "plantilla_dictamen",
         "area_tecnica": "desarrollo_software",
         "metadatos": {"anio": 2025, "dictamen": "SI_CUMPLE", "regla_producto_superior": True},
         "contenido_markdown": """# Dictamen Técnico DT-2025-042-D

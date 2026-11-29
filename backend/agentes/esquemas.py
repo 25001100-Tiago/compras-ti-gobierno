@@ -62,6 +62,25 @@ class ClasificacionOficio(SalidaAgente):
         return self
 
 
+# ------------------------------------------------------------------ 1b. AgenteJustificacionTecnica (v2)
+CategoriaMotivoLiteral = Literal["compatibilidad", "continuidad_operativa", "estandarizacion_seguridad", "otro"]
+
+
+class RequisitoNeutral(BaseModel):
+    marca: str = Field(description="Marca/modelo del oficio que se traduce (solo para el anexo).")
+    requisito_funcional: str = Field(
+        min_length=20, description="Característica funcional y de interoperabilidad equivalente, SIN marcas ni modelos.")
+
+
+class PropuestaJustificacionTecnica(SalidaAgente):
+    """Subflujo de Justificación Técnica: el oficio nombra marcas/modelos y se documenta el motivo."""
+
+    motivo_tecnico: str = Field(
+        default="", description="Motivo técnico/operativo que consta en el oficio; vacío si el oficio no lo da.")
+    categoria_motivo: Optional[CategoriaMotivoLiteral] = None
+    requisitos_neutrales: list[RequisitoNeutral] = Field(default_factory=list)
+
+
 # ------------------------------------------------------------------ 2-5. AgentesExpertosDominio
 class CaracteristicaTecnica(BaseModel):
     caracteristica: str
@@ -131,6 +150,8 @@ class ResultadoAuditoria(SalidaAgente):
     hallazgos_modelo_auditor: list[str] = Field(default_factory=list)
     observaciones_para_reredaccion: list[str] = Field(default_factory=list)
     modelo_auditor: str = ""
+    anexo_justificacion: dict = Field(
+        default_factory=dict, description="requerido / existe / sellado del anexo de Justificación Técnica.")
 
 
 # ------------------------------------------------------------------ 8. AgenteEvaluadorOfertas

@@ -238,31 +238,91 @@ def buscar_codigo_insumo(descripcion_bien: str, area_tecnica: str, limite: int =
     }
 
 
+# Nombres heredados (v1) de los tipos de documento RAG.
+ALIAS_TIPO_DOCUMENTO = {"especificacion": "plantilla_especificacion", "dictamen": "plantilla_dictamen"}
+
+
+def _tipo_documento(tipo: str | None) -> str | None:
+    valor = ALIAS_TIPO_DOCUMENTO.get((tipo or "").strip().lower(), (tipo or "").strip().lower())
+    return valor if valor in DocumentoPrecedenteRAG.TipoDocumento.values else None
+
+
+def _documentos_recuperables():
+    """Solo documentos activos con vectores vigentes: una baja o un error de indexación no se recupera."""
+    return DocumentoPrecedenteRAG.objects.filter(
+        activo=True, estado_indexacion=DocumentoPrecedenteRAG.EstadoIndexacion.INDEXADO)
+
+
+def buscar_fragmentos_rag(consulta: str, tipo_documento: str = "", area_tecnica: str = "", limite: int = 5,
+                          documento_ids: list[int] | None = None) -> dict:
+    """Búsqueda híbrida sobre el índice vectorial de fragmentos (chunks) de documentos RAG recuperables."""
+    from core.models import FragmentoDocumentoRAG
+
+    if not (consulta or "").strip():
+        return {"error": "Indique el texto a buscar.", "fragmentos": []}
+    qs = FragmentoDocumentoRAG.objects.select_related("documento").filter(documento__in=_documentos_recuperables())
+    if tipo_documento:
+        tipo = _tipo_documento(tipo_documento)
+        if not tipo:
+            return {"error": f"tipo_documento inválido '{tipo_documento}'", "fragmentos": []}
+        qs = qs.filter(documento__tipo_documento=tipo)
+    if area_tecnica:
+        area = _validar_area(area_tecnica)
+        if not area:
+            return {"error": f"area_tecnica inválida '{area_tecnica}'", "fragmentos": []}
+        qs = qs.filter(documento__area_tecnica=area)
+    if documento_ids is not None:
+        qs = qs.filter(documento_id__in=documento_ids)
+    ranking = _ranking_hibrido(qs, consulta, ("contenido",))[: max(1, min(limite, 50))]
+    return {
+        "consulta": consulta,
+        "fragmentos": [
+            {"documento_id": f.documento_id, "titulo": f.documento.titulo, "numero": f.numero, "pagina": f.pagina,
+             "tipo_documento": f.documento.tipo_documento, "metadatos": f.metadatos, "contenido": f.contenido,
+             "puntaje": p}
+            for f, p in ranking
+        ],
+    }
+
+
 def consultar_plantillas_rag(area_tecnica: str, requerimiento: str, limite: int = 3,
-                             tipo_documento: str = "especificacion") -> dict:
-    """Recupera los precedentes aprobados más similares (por defecto, especificaciones) del área."""
+                             tipo_documento: str = "plantilla_especificacion") -> dict:
+    """Recupera los documentos RAG más similares (por defecto, plantillas de especificación) del área.
+
+    Ranking por documento (vector del documento completo) y, para cada documento, sus fragmentos más
+    relevantes del índice vectorial. Solo documentos activos e indexados.
+    """
     area = _validar_area(area_tecnica)
     if not area:
         return {"error": f"area_tecnica inválida '{area_tecnica}'", "precedentes": []}
-    qs = DocumentoPrecedenteRAG.objects.filter(area_tecnica=area)
-    if tipo_documento in DocumentoPrecedenteRAG.TipoDocumento.values:
-        qs = qs.filter(tipo_documento=tipo_documento)
+    tipo = _tipo_documento(tipo_documento) or DocumentoPrecedenteRAG.TipoDocumento.PLANTILLA_ESPECIFICACION
+    base = _documentos_recuperables().filter(tipo_documento=tipo)
+    qs = base.filter(area_tecnica=area)
     ambito = "area"
-    if not qs.exists():  # sin precedentes del área: buscar en todo el acervo del mismo tipo
-        qs = DocumentoPrecedenteRAG.objects.filter(tipo_documento=tipo_documento)
+    if not qs.exists():  # sin documentos del área: buscar en todo el acervo del mismo tipo
+        qs = base
         ambito = "global"
     ranking = _ranking_hibrido(qs, requerimiento, ("contenido_markdown", "titulo"))[:limite]
+    fragmentos: dict[int, list[dict]] = {}
+    if ranking:
+        for f in buscar_fragmentos_rag(requerimiento, limite=3 * len(ranking),
+                                       documento_ids=[d.pk for d, _ in ranking]).get("fragmentos", []):
+            fragmentos.setdefault(f["documento_id"], []).append(
+                {k: f[k] for k in ("numero", "pagina", "contenido", "puntaje")})
     return {
         "area_tecnica": area,
+        "tipo_documento": tipo,
         "ambito_busqueda": ambito,
         "precedentes": [
             {
                 "id": doc.pk,
                 "titulo": doc.titulo,
                 "tipo_documento": doc.tipo_documento,
+                "version": doc.version,
                 "metadatos": doc.metadatos,
                 "puntaje": puntajes,
                 "contenido_markdown": doc.contenido_markdown,
+                "fragmentos_relevantes": fragmentos.get(doc.pk, [])[:3],
             }
             for doc, puntajes in ranking
         ],
@@ -305,6 +365,66 @@ _MARCAS_RE = [
     (re.compile(rf"(?<![\w-])(?:{p})(?![\w-])", 0 if sensible else re.IGNORECASE), marca)
     for p, marca, sensible in MARCAS
 ]
+# Marca + designación de modelo/edición contigua ("Microsoft 365 E5", "FortiGate 200F", "Catalyst 9300 Plus"):
+# al traducir una marca a lenguaje neutral también debe desaparecer el modelo.
+_SUFIJO_MODELO = r"(?i:(?:[\s-]+(?:[a-z]{0,4}\d[\w.]*|pro|plus|enterprise|business|premium|standard|ultimate))*)"
+_MARCAS_CON_MODELO_RE = [
+    (re.compile(rf"(?<![\w-])(?:{p}){_SUFIJO_MODELO}(?![\w-])", 0 if sensible else re.IGNORECASE), marca)
+    for p, marca, sensible in MARCAS
+]
+TEXTO_MARCA_OMITIDA = "[marca/modelo omitido]"
+
+
+def _spans_marcas(texto: str) -> list[tuple[int, int, str]]:
+    """Tramos ``(inicio, fin, marca)`` de marcas+modelo. Los tramos que se solapan o solo están separados por
+    espacios/guiones se fusionan ("Cisco Catalyst 9300", "Microsoft 365 E5" = un solo tramo)."""
+    crudos = sorted((m.start(), m.end(), marca) for patron, marca in _MARCAS_CON_MODELO_RE
+                    for m in patron.finditer(texto or ""))
+    fusionados: list[list] = []
+    for inicio, fin, marca in crudos:
+        if fusionados and not texto[fusionados[-1][1]:inicio].strip(" \t-"):
+            fusionados[-1][1] = max(fusionados[-1][1], fin)
+        else:
+            fusionados.append([inicio, fin, marca])
+    return [(i, f, m) for i, f, m in fusionados]
+
+
+def detectar_marcas(texto: str) -> list[dict]:
+    """Marcas/modelos mencionados en un texto libre (p. ej. el oficio inicial), sin duplicados.
+
+    Devuelve ``[{marca, fragmento}]`` con el fragmento completo (marca + modelo), en orden de aparición.
+    """
+    resultado, vistos = [], set()
+    for inicio, fin, marca in _spans_marcas(texto):
+        fragmento = texto[inicio:fin].strip()
+        if (marca, fragmento.lower()) not in vistos:
+            vistos.add((marca, fragmento.lower()))
+            resultado.append({"marca": marca, "fragmento": fragmento})
+    return resultado
+
+
+def _equivalencia(marca: str, fragmento: str, equivalencias: dict[str, str]) -> str | None:
+    marca_l, fragmento_l = marca.lower(), fragmento.lower()
+    for clave, neutral in equivalencias.items():
+        clave = clave.lower()
+        if clave and (clave in fragmento_l or fragmento_l in clave or marca_l in clave or clave in marca_l):
+            return neutral
+    return None
+
+
+def neutralizar_marcas(texto: str, equivalencias: dict[str, str] | None = None) -> dict:
+    """Sustituye cada marca/modelo por su requisito funcional neutral (``equivalencias`` de la Justificación
+    Técnica) o, sin equivalencia, por ``[marca/modelo omitido]``. Determinista; el resultado no contiene marcas."""
+    equivalencias = equivalencias or {}
+    reemplazos: list[dict] = []
+    resultado = texto or ""
+    for inicio, fin, marca in reversed(_spans_marcas(resultado)):
+        fragmento = resultado[inicio:fin]
+        neutral = _equivalencia(marca, fragmento, equivalencias) or TEXTO_MARCA_OMITIDA
+        reemplazos.insert(0, {"marca": marca, "fragmento": fragmento, "sustituido_por": neutral})
+        resultado = resultado[:inicio] + neutral + resultado[fin:]
+    resultado = re.sub(r"\s+(o\s+similar|o\s+equivalente)\b", "", resultado, flags=re.I)
+    return {"texto": re.sub(r"[ \t]{2,}", " ", resultado).strip(), "reemplazos": reemplazos}
 
 _CONTEXTO_PLAZO = re.compile(r"entrega|plazo|implementaci|instalaci|suministr|despacho", re.IGNORECASE)
 # Los SLA de servicio (tiempo de respuesta, atención, reparación…) en horas son legítimos: no son plazos de
@@ -324,15 +444,15 @@ _PARES_CONTRADICTORIOS = [
 ]
 
 
-def _recorrer(valor: Any, ruta: str = "$"):
+def _recorrer(valor: Any, ruta: str = "$", omitir_excepciones: bool = False):
     if isinstance(valor, dict):
         for k, v in valor.items():
-            if k == "excepciones_compatibilidad":
+            if omitir_excepciones and k == "excepciones_compatibilidad":
                 continue
-            yield from _recorrer(v, f"{ruta}.{k}")
+            yield from _recorrer(v, f"{ruta}.{k}", omitir_excepciones)
     elif isinstance(valor, list):
         for i, v in enumerate(valor):
-            yield from _recorrer(v, f"{ruta}[{i}]")
+            yield from _recorrer(v, f"{ruta}[{i}]", omitir_excepciones)
     elif isinstance(valor, str):
         yield ruta, valor
 
@@ -341,16 +461,22 @@ def _a_float(texto: str) -> float:
     return float(texto.replace(",", "."))
 
 
-def auditar_sesgo_y_marcas(especificacion_json: str) -> dict:
-    """Detecta marcas registradas, plazos irrealizables y contradicciones en una especificación."""
+def auditar_sesgo_y_marcas(especificacion_json: str, permitir_excepciones: bool = False) -> dict:
+    """Detecta marcas registradas, plazos irrealizables y contradicciones en una especificación o dictamen.
+
+    Modo ESTRICTO (defecto, v2): ningún documento final puede contener marcas explícitas, ni siquiera dentro de
+    ``excepciones_compatibilidad``; la compatibilidad con una marca se justifica en el anexo de Justificación
+    Técnica del expediente y se traduce a requisitos funcionales neutrales. ``permitir_excepciones=True``
+    conserva el comportamiento heredado (marcas eximidas con justificación escrita ≥ 20 caracteres).
+    """
     try:
         espec = json.loads(especificacion_json) if isinstance(especificacion_json, str) else especificacion_json
     except json.JSONDecodeError as exc:
         return {"aprobado": False, "error": f"JSON inválido: {exc}", "hallazgos": [], "total_hallazgos": 0,
-                "excepciones_aplicadas": []}
+                "excepciones_aplicadas": [], "modo": "estricto" if not permitir_excepciones else "con_excepciones"}
 
     excepciones = {}
-    for exc in (espec.get("excepciones_compatibilidad") or []) if isinstance(espec, dict) else []:
+    for exc in (espec.get("excepciones_compatibilidad") or []) if isinstance(espec, dict) and permitir_excepciones else []:
         marca = str(exc.get("marca", "")).strip().lower()
         justificacion = str(exc.get("justificacion", "")).strip()
         if marca and len(justificacion) >= 20:
@@ -358,7 +484,7 @@ def auditar_sesgo_y_marcas(especificacion_json: str) -> dict:
 
     hallazgos: list[dict] = []
     excepciones_aplicadas: list[dict] = []
-    textos = list(_recorrer(espec))
+    textos = list(_recorrer(espec, omitir_excepciones=permitir_excepciones))
 
     for ruta, texto in textos:
         # --- marcas
@@ -371,8 +497,9 @@ def auditar_sesgo_y_marcas(especificacion_json: str) -> dict:
                 hallazgos.append({
                     "tipo": "marca", "severidad": "alta", "campo": ruta, "fragmento": m.group(0), "marca": marca,
                     "detalle": f"Mención a la marca/línea de producto '{m.group(0)}' ({marca}).",
-                    "sugerencia": "Sustituir por la característica técnica medible equivalente "
-                                  "(núcleos, rendimiento, capacidad, estándar abierto) o justificar compatibilidad.",
+                    "sugerencia": "Sustituir por la característica técnica medible equivalente (núcleos, rendimiento, "
+                                  "capacidad, estándar abierto o interoperabilidad funcional); la compatibilidad con "
+                                  "la marca se documenta solo en el anexo de Justificación Técnica.",
                 })
         # --- plazos irrealizables
         if _INMEDIATO_RE.search(texto):
@@ -439,6 +566,7 @@ def auditar_sesgo_y_marcas(especificacion_json: str) -> dict:
         "total_hallazgos": len(hallazgos),
         "hallazgos": hallazgos,
         "excepciones_aplicadas": excepciones_aplicadas,
+        "modo": "con_excepciones" if permitir_excepciones else "estricto",
     }
 
 

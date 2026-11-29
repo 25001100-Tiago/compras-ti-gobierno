@@ -13,8 +13,8 @@ from agentes.grafo_especificacion import ejecutar_grafo_especificacion
 from conftest import auth_de
 from core.models import BitacoraGobernanza, EvaluacionOferta, ExpedienteCompra
 from test_flujo_multiagente import (
-    ESPEC_APROBADA, ITEMS_SUPERIORES, OFERTA_SUPERIOR, OFICIO_CON_MARCA, deps_mock, guion_evaluador,
-    guion_principal_especificacion,
+    ESPEC_APROBADA, ITEMS_SUPERIORES, OFERTA_SUPERIOR, OFICIO_CON_MARCA, aprobar_justificacion_api, deps_mock,
+    guion_evaluador, guion_principal_especificacion,
 )
 
 TOKEN = "clave-de-prueba-director"
@@ -178,7 +178,7 @@ def test_flujo_especificacion_monitoreo_sse_firma_y_descarga_docx(client, evento
     bitacora = client.get(f"/api/expedientes/{expediente_id}/bitacora").json()
     assert bitacora["integridad_bitacora"] is True
     pasos = bitacora["pasos"]
-    assert [p["fase_ui"] for p in pasos] == [1, 2, 3, 3, 2, 3, 3, 3]
+    assert [p["fase_ui"] for p in pasos] == [1, 1, 2, 3, 3, 2, 3, 3, 3]  # 1, 1 = orquestador + justificación
     assert all(len(p["hash_actual"]) == 64 for p in pasos)
     assert all(a["hash_actual"] == b["hash_previo"] for a, b in zip(pasos, pasos[1:]))
 
@@ -187,8 +187,8 @@ def test_flujo_especificacion_monitoreo_sse_firma_y_descarga_docx(client, evento
     assert [d["agente_rol"] for t, d in sse if t == "paso"] == [p["agente_rol"] for p in pasos]
     assert any(t == "estado" and d["estado"] == "PENDIENTE_REVISION_DIRECTOR" for t, d in sse)
     assert sse[-1][0] == "fin"
-    reanudado = _sse(client.get(f"/api/expedientes/{expediente_id}/stream?max_segundos=1", HTTP_LAST_EVENT_ID="6"))
-    assert [d["paso_numero"] for t, d in reanudado if t == "paso"] == [7, 8]
+    reanudado = _sse(client.get(f"/api/expedientes/{expediente_id}/stream?max_segundos=1", HTTP_LAST_EVENT_ID="7"))
+    assert [d["paso_numero"] for t, d in reanudado if t == "paso"] == [8, 9]
 
     # Gobernanza humana.
     assert client.get(f"/api/expedientes/{expediente_id}/especificacion.docx").status_code == 409
@@ -197,6 +197,10 @@ def test_flujo_especificacion_monitoreo_sse_firma_y_descarga_docx(client, evento
     # v2: secuencia obligatoria — sin la firma técnica del analista no hay aprobación del Director.
     sin_firma = _revision(client, expediente_id)
     assert sin_firma.status_code == 409 and "firma técnica" in sin_firma.json()["detail"]
+    # v2: el oficio nombra "FortiGate" ⇒ su Justificación Técnica debe aprobarse antes de firmar.
+    sin_justificacion = client.post(f"/api/expedientes/{expediente_id}/firmar")
+    assert sin_justificacion.status_code == 409 and "Justificación Técnica" in sin_justificacion.json()["detail"]
+    aprobar_justificacion_api(client, expediente_id)
     assert client.post(f"/api/expedientes/{expediente_id}/firmar").status_code == 200  # cliente = analista_ti
     r = _revision(client, expediente_id)
     assert r.status_code == 200, r.content

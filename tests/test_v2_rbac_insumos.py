@@ -21,7 +21,7 @@ from core.models import (
 from core.rbac import PERMISOS, ROLES_BASE, password_usuarios_prueba, sembrar_roles_y_usuarios
 from mcp_server import herramientas
 from test_flujo_multiagente import (
-    OFICIO_CON_MARCA, _respuesta_por_defecto, deps_mock, guion_principal_especificacion,
+    OFICIO_CON_MARCA, _respuesta_por_defecto, aprobar_justificacion_api, deps_mock, guion_principal_especificacion,
 )
 
 ROLES = ("admin", "analista_ti", "directordti", "auditor", "solicitante")
@@ -235,18 +235,16 @@ def test_carga_de_oficio_por_rol(client, eventos, rol, esperado):
 
 
 @pytest.mark.django_db
-def test_admin_gestiona_documentos_rag(client):
-    doc = {"titulo": "Precedente de prueba v2", "tipo_documento": "especificacion", "area_tecnica": "ciberseguridad",
-           "contenido_markdown": "# Firewall\n" + "Requisito de throughput mínimo de 5 Gbps. " * 3}
-    assert _post(client, "/api/documentos-rag", doc).status_code == 403  # analista
-    r = _post(client, "/api/documentos-rag", doc, rol="admin")
-    assert r.status_code == 201
-    doc_id = r.json()["id"]
-    assert _post(client, "/api/documentos-rag", doc, rol="admin").status_code == 409
-    r = _put(client, f"/api/documentos-rag/{doc_id}", {"tipo_documento": "dictamen"}, rol="admin")
-    assert r.status_code == 200 and r.json()["tipo_documento"] == "dictamen"
-    assert client.delete(f"/api/documentos-rag/{doc_id}", **auth_de("admin")).status_code == 204
-    assert client.get(f"/api/documentos-rag/{doc_id}", **auth_de("admin")).status_code == 404
+@pytest.mark.parametrize("rol, esperado", [
+    ("admin", 200), ("analista_ti", 403), ("directordti", 403), ("auditor", 403), ("solicitante", 403)])
+def test_abc_documentos_rag_solo_admin(client, rol, esperado):
+    # El ciclo completo (alta → cambio → baja con purga de vectores) está en tests/test_v2_bloque_b.py.
+    assert client.get("/api/rag/documentos", **auth_de(rol)).status_code == esperado
+    alta = client.post("/api/rag/documentos", {"titulo": f"Guía de prueba {rol}", "tipo_documento": "guia_tecnica",
+                                               "contenido_markdown": "# Guía\n" + "Requisito verificable. " * 5},
+                       **auth_de(rol))
+    assert alta.status_code == (201 if esperado == 200 else 403)
+    assert client.get("/api/documentos-rag", **auth_de(rol)).status_code == 404  # ruta del Bloque A retirada
 
 
 @pytest.mark.django_db
@@ -358,6 +356,7 @@ def test_secuencia_obligatoria_firma_analista_y_luego_visto_bueno_director(clien
     # 2) Solo analista_ti firma; ningún otro rol.
     for rol in ("directordti", "auditor", "admin", "solicitante"):
         assert _firmar(client, eid, rol=rol).status_code == 403
+    aprobar_justificacion_api(client, eid)  # v2 · Bloque B: el oficio nombra una marca
     r = _firmar(client, eid)
     assert r.status_code == 200, r.content
     firma = r.json()

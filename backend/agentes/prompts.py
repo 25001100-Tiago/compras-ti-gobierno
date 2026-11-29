@@ -23,12 +23,27 @@ ORQUESTADOR = _BASE + (
     "Si el oficio mezcla áreas sin un objeto principal claro o no describe qué se necesita, activa la salida de escape."
 )
 
+JUSTIFICACION_TECNICA = _BASE + (
+    "\n\nROL: AgenteJustificacionTecnica. El oficio inicial menciona marcas o modelos (marcas_detectadas). "
+    "Eso NO invalida el expediente: documenta el subflujo de Justificación Técnica.\n"
+    "1. motivo_tecnico: el motivo técnico u operativo de compatibilidad QUE CONSTA EN EL OFICIO (integración "
+    "nativa con la plataforma o tenant institucional existente, continuidad operativa, estandarización de "
+    "seguridad…). Si el oficio no lo indica, déjalo vacío: lo documentará el analista. No lo inventes.\n"
+    "2. categoria_motivo: compatibilidad, continuidad_operativa, estandarizacion_seguridad u otro.\n"
+    "3. requisitos_neutrales: por cada marca, el requisito funcional y de interoperabilidad equivalente, SIN "
+    "marcas, modelos ni ediciones (p. ej. en lugar de 'Microsoft 365 E5': 'licenciamiento de productividad y "
+    "seguridad en la nube con integración nativa y sincronización directa con el tenant de identidad "
+    "institucional vigente'). Ese texto es el único que pasará a la especificación y al dictamen."
+)
+
 _EXPERTO = _BASE + (
     "\n\nROL: Agente Experto de Dominio en {area}. Redacta la especificación técnica del bien o servicio "
     "solicitado. Reglas obligatorias:\n"
-    "1. PROHIBIDO mencionar marcas, modelos o líneas de producto (aunque el oficio las mencione): tradúcelas "
-    "a características técnicas medibles y estándares abiertos. Solo se admite una marca dentro de "
-    "excepciones_compatibilidad con justificación técnica escrita (≥ 20 caracteres).\n"
+    "1. PROHIBIDO mencionar marcas, modelos o líneas de producto en CUALQUIER campo (aunque el oficio las "
+    "mencione): tradúcelas a características técnicas medibles, funcionales y de interoperabilidad con estándares "
+    "abiertos. Deja excepciones_compatibilidad vacío: la compatibilidad con una marca se documenta solo en el "
+    "anexo de Justificación Técnica. Si recibes requisitos_compatibilidad (ya neutrales), inclúyelos como "
+    "características.\n"
     "2. Cada característica tiene un valor MÍNIMO medible (\"Mínimo 16 GB\", \"Igual o superior a…\").\n"
     "3. Plazos realistas (nunca entrega inmediata ni menos de 3 días); SLA medibles (< 100 %).\n"
     "4. Sin contradicciones (nuevo vs reacondicionado, valores duplicados distintos).\n"
@@ -62,7 +77,8 @@ GESTOR_INSUMOS = _BASE + (
 
 AUDITOR_COMPRAS = _BASE + (
     "\n\nROL: AgenteAuditorCompras (anti-sesgo), segundo modelo de validación cruzada. Revisa la "
-    "especificación buscando: marcas o modelos registrados direccionados (fuera de excepciones justificadas), "
+    "especificación buscando: marcas o modelos registrados (ninguna marca explícita es admisible, ni siquiera "
+    "justificada: la justificación vive en el anexo del expediente), "
     "características que solo cumple un fabricante, plazos irrealizables, SLA del 100 % y contradicciones. "
     "Recibes también los hallazgos de la herramienta determinista. aprobado=true solo si no hay ningún hallazgo."
 )

@@ -122,6 +122,22 @@ def crear_nodo_pausa_director(deps: Dependencias, *, grafo: str, ambito: Literal
     return pausa_revision_humana
 
 
+class AprobacionSinFirmaTecnica(PermissionError):
+    """Intento de aprobar una especificación sin la firma técnica previa del ``analista_ti`` (o con su
+    Justificación Técnica de marcas sin aprobar). Regla de gobernanza 2: firma técnica → Vo.Bo."""
+
+
+def exigir_firma_tecnica_para_aprobar(expediente_id: int) -> None:
+    from core.models import motivo_justificacion_no_aprobada, motivo_sin_firma_tecnica
+
+    expediente = ExpedienteCompra.objects.get(pk=expediente_id)
+    if not BitacoraGobernanza.verificar_integridad_expediente(expediente_id):
+        raise AprobacionSinFirmaTecnica("La cadena de hashes de la bitácora no es íntegra.")
+    motivo = motivo_sin_firma_tecnica(expediente) or motivo_justificacion_no_aprobada(expediente)
+    if motivo:
+        raise AprobacionSinFirmaTecnica(motivo)
+
+
 def aplicar_decision_director(*, expediente_id: int, oferta_id: Optional[int], decision: DecisionDirector,
                               ultimo_hash: str) -> dict:
     """Aplica la decisión humana del Director de TI (usada por el grafo reanudado y por la API).
@@ -131,22 +147,31 @@ def aplicar_decision_director(*, expediente_id: int, oferta_id: Optional[int], d
     - Dictamen (``oferta_id``): marca ``aprobado_por_director`` en la oferta.
 
     No escribe en bitácora: quien la invoca registra el paso ``director_ti``.
+
+    Aprobar la especificación exige la firma técnica previa y válida del ``analista_ti`` (y, si el oficio
+    nombraba marcas, la Justificación Técnica aprobada y sellada): sin ellas se lanza
+    :class:`AprobacionSinFirmaTecnica` y no se modifica nada.
     """
+    if oferta_id is None and decision.aprobado:
+        exigir_firma_tecnica_para_aprobar(expediente_id)
     ahora = timezone.now()
     hash_firma = hashlib.sha256(
         f"{ultimo_hash}{decision.nombre_director}{ahora.isoformat()}".encode()
     ).hexdigest() if decision.aprobado else ""
     if oferta_id is None:
-        ExpedienteCompra.objects.filter(pk=expediente_id).update(
-            aprobado_por_director=decision.aprobado,
-            fecha_firma_director=ahora if decision.aprobado else None,
-            hash_firma_director=hash_firma,
-            estado=ExpedienteCompra.Estado.APROBADO_Y_FIRMADO if decision.aprobado
-            else ExpedienteCompra.Estado.OBSERVADO_POR_DIRECTOR,
-        )
+        if decision.aprobado:  # equivale al Vo.Bo. sobre la firma técnica existente
+            cambios = {"estado": ExpedienteCompra.Estado.APROBADO, "aprobado_por_director": True,
+                       "fecha_firma_director": ahora, "hash_firma_director": hash_firma,
+                       "fecha_visto_bueno": ahora, "observaciones_visto_bueno": decision.observaciones}
+        else:  # observado: la firma técnica y el Vo.Bo. previos quedan sin efecto
+            cambios = {"estado": ExpedienteCompra.Estado.OBSERVADO_POR_DIRECTOR, "aprobado_por_director": False,
+                       "fecha_firma_director": None, "hash_firma_director": "", "firmado_por": None,
+                       "fecha_firma": None, "hash_firma": "", "visto_bueno_por": None, "fecha_visto_bueno": None}
+        ExpedienteCompra.objects.filter(pk=expediente_id).update(**cambios)
+        estado_flujo = cambios["estado"]
     else:
         EvaluacionOferta.objects.filter(pk=oferta_id).update(aprobado_por_director=decision.aprobado)
-    estado_flujo = "APROBADO_Y_FIRMADO" if decision.aprobado else "OBSERVADO_POR_DIRECTOR"
+        estado_flujo = "APROBADO_Y_FIRMADO" if decision.aprobado else "OBSERVADO_POR_DIRECTOR"
     return {**decision.model_dump(), "oferta_id": oferta_id, "hash_firma_director": hash_firma,
             "fecha": ahora.isoformat(), "estado_flujo": estado_flujo}
 
@@ -187,9 +212,18 @@ class EjecucionGrafo:
         return bool(self.estado.get("__interrupt__"))
 
     def reanudar(self, decision: DecisionDirector | dict) -> dict:
+        """Reanuda el grafo pausado con la decisión del Director.
+
+        Aprobar una especificación (grafo sin ``oferta_id``) sin la firma técnica previa del ``analista_ti``
+        lanza :class:`AprobacionSinFirmaTecnica` ANTES de reanudar: el grafo sigue pausado y no se escribe nada,
+        de modo que tampoco desde código se puede saltar la secuencia firma técnica → Vo.Bo.
+        """
         from langgraph.types import Command
 
-        valor = decision.model_dump() if isinstance(decision, DecisionDirector) else decision
+        valor = DecisionDirector.model_validate(
+            decision.model_dump() if isinstance(decision, DecisionDirector) else decision).model_dump()
+        if valor["aprobado"] and self.estado.get("oferta_id") is None and self.estado.get("expediente_id"):
+            exigir_firma_tecnica_para_aprobar(self.estado["expediente_id"])
         with CorridaMLflow(f"{self.nombre}-decision-director", {"grafo": self.nombre}):
             self.estado = self.grafo.invoke(Command(resume=valor), self.config)
         return self.estado

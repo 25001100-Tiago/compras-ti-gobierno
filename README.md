@@ -103,7 +103,7 @@ descargas `.docx` aceptan también `?token=` porque `EventSource` y los enlaces 
 |---|---|
 | `admin` | CRUD de usuarios y roles, ABC de documentos RAG y de códigos de insumo; consulta |
 | `analista_ti` | Crear/procesar expedientes y ofertas, seleccionar código de insumo, **firmar técnicamente** |
-| `directordti` | **Vo.Bo.** final o devolución con observaciones; aprobar dictámenes |
+| `directordti` | **Vo.Bo.** final o devolución con observaciones; aprobar dictámenes y justificaciones técnicas de marcas |
 | `auditor` | Consultar expedientes y dictámenes; verificar la bitácora SHA-256 |
 | `solicitante` | Cargar el oficio inicial y consultar solo sus propios expedientes |
 
@@ -121,12 +121,34 @@ utilizable hasta que el admin la asigne. **Cámbiela antes de exponer el sistema
 | `PUT /api/expedientes/{id}/insumo` `{codigo_insumo, justificacion}` | El analista elige (o retira, si es opcional) el código antes de firmar |
 | `GET/POST /api/insumos`, `GET/PUT/DELETE /api/insumos/{id}` | Admin y analista; `DELETE` = baja lógica |
 | `GET /api/insumos/sugerencias?q=…&categoria=…` | Top 5 con descripción y puntaje (0–1) para el menú de selección |
-| `GET/POST /api/documentos-rag`, `GET/PUT/DELETE /api/documentos-rag/{id}` | Admin; recalcula el embedding |
+| `GET/POST /api/rag/documentos`, `GET/PUT/DELETE /api/rag/documentos/{id}` | Admin; ABC con indexación vectorial (ver abajo) |
+| `GET /api/rag/documentos/{id}/fragmentos`, `POST …/{id}/reindexar`, `GET /api/rag/buscar?q=…` | Admin; vectores del índice y búsqueda híbrida |
+| `GET/PUT /api/expedientes/{id}/justificacion-tecnica`, `POST …/aprobar` | `analista_ti` y `directordti` (`justificaciones.gestionar`) |
 
 **Regla condicional del código de insumo:** el orquestador clasifica la compra en `equipo_computo`, `accesorios`,
 `software_licencias` o `desarrollo_servicios` (determinista por vocabulario; la propuesta del LLM solo decide
 si el vocabulario no es concluyente). Hardware ⇒ código obligatorio (sin código confiable: Salida de Escape).
 Software y servicios ⇒ se busca un código aplicable, pero su ausencia no bloquea el flujo ni la firma.
+
+## v2 · Bloque B — Justificación Técnica de marcas y ABC vectorial RAG
+
+**Marcas en el oficio.** El oficio puede pedir, p. ej., "licencias Microsoft 365 E5" o "switches compatibles con la
+infraestructura actual". El orquestador detecta la marca (con su modelo) y, en lugar de rechazar, abre el subflujo
+`agente_justificacion_tecnica`: documenta el motivo que consta en el oficio (sin inventarlo) y traduce cada marca a
+un requisito funcional neutral ("licenciamiento de productividad y seguridad en la nube con integración nativa y
+sincronización directa con el tenant de identidad institucional vigente"). La marca vive **solo** en el anexo
+`JustificacionTecnica` del expediente, sellado en la bitácora; la Especificación Técnica y el Dictamen salen
+**100 % sin marcas** (auditoría anti-sesgo en modo estricto, también sobre la matriz del dictamen y antes de cada
+`.docx`). Secuencia: el agente propone → `analista_ti`/`directordti` editan → otra persona aprueba (segregación) →
+recién entonces procede la firma técnica. Tras la firma el anexo no se modifica.
+
+**ABC RAG.** `POST /api/rag/documentos` (multipart: `titulo`, `tipo_documento` = `normativa` |
+`plantilla_especificacion` | `plantilla_dictamen` | `guia_tecnica`, `version`, `area_tecnica`, `metadatos` JSON y
+`archivo` PDF/DOCX/Markdown o `contenido_markdown`) extrae el texto, lo fragmenta (~900 caracteres con
+solapamiento y página) e inserta un vector por fragmento en `FragmentoDocumentoRAG` (pgvector HNSW + GIN trigram)
+con metadatos `documento_id`, `tipo_documento`, … `PUT` reemplaza el archivo o los metadatos y re-indexa; `DELETE`
+desactiva y **purga** los vectores (`?definitivo=true` borra el registro). Los agentes solo recuperan documentos
+activos e indexados. Sustituye a `/api/documentos-rag` del Bloque A (misma tabla).
 
 ## Evaluación de calidad y auditoría (Fase 5)
 

@@ -52,9 +52,11 @@ Módulos clave:
 
 | Ruta | Contenido |
 |---|---|
-| `backend/core/models.py` | 7 modelos (incl. `Rol`/`Usuario`, tablas `roles`/`usuarios`); `CategoriaCompra` + `codigo_insumo_obligatorio`; `registrar_paso_bitacora` (con `usuario`/`accion`), `sellar_dictamen`, `verificar_integridad_expediente` |
+| `backend/core/models.py` | 9 modelos (incl. `Rol`/`Usuario`, `FragmentoDocumentoRAG`, `JustificacionTecnica`); `CategoriaCompra` + `codigo_insumo_obligatorio`; `registrar_paso_bitacora` (con `usuario`/`accion`), `sellar_dictamen`, `verificar_integridad_expediente`; v2·B: `sellar_justificacion`/`verificar_sello_justificacion`, `motivo_sin_firma_tecnica` |
+| `backend/core/rag.py` | v2·B · fragmentación, indexación (un vector por fragmento) y purga de documentos RAG |
+| `backend/api/rag.py` · `justificaciones.py` | v2·B · ABC `/api/rag/documentos` (admin) con re-indexación/purga y `/api/rag/buscar`; anexo `/api/expedientes/{id}/justificacion-tecnica` (+ `/aprobar`) (`analista_ti`, `directordti`) |
 | `backend/core/rbac.py` | v2 · catálogo de permisos, 5 roles base + usuarios de prueba (`sembrar_roles_y_usuarios`), JWT HS256, `exigir_permiso` / `exigir_rol` |
-| `backend/api/auth.py` · `administracion.py` · `catalogos.py` | v2 · `/api/auth/login|me`; CRUD `/api/usuarios`, `/api/roles` (admin); ABC `/api/insumos` + `/api/insumos/sugerencias` (admin, analista_ti) y `/api/documentos-rag` (admin) |
+| `backend/api/auth.py` · `administracion.py` · `catalogos.py` | v2 · `/api/auth/login|me`; CRUD `/api/usuarios`, `/api/roles` (admin); ABC `/api/insumos` + `/api/insumos/sugerencias` (admin, analista_ti) |
 | `backend/core/embeddings.py` | Embeddings deterministas de 384 dims (feature hashing), sustituibles por un modelo real |
 | `backend/core/eventos.py` | Publicación/consumo de eventos Kafka (`expedientes.eventos`) |
 | `backend/documentos/extractor.py` | PDF/DOCX → secciones Markdown con página (docling → fallback PyMuPDF/python-docx) |
@@ -63,8 +65,8 @@ Módulos clave:
 | `mcp_server/server.py` | Servidor FastMCP (`stdio` o `streamable-http` en `:8765/mcp`) |
 | `backend/agentes/esquemas.py` | Contratos Pydantic de los 9 roles con bloque obligatorio `salida_de_escape` / `motivo_escape` |
 | `backend/agentes/infraestructura.py` | `ChatOpenRouter`, cliente MCP, publicador Kafka, MLflow autolog, `instrumentar` (bitácora + evento por nodo) |
-| `backend/agentes/grafo_especificacion.py` | Orquestador → Experto (×4) → Gestor de insumos → Auditor anti-sesgo (≤ 2 re-redacciones) → Revisor final → pausa |
-| `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada) → Revisor final → pausa |
+| `backend/agentes/grafo_especificacion.py` | Orquestador → [Justificación Técnica si el oficio nombra marcas] → Experto (×4) → Gestor de insumos → Auditor anti-sesgo (≤ 2 re-redacciones; exige el anexo sellado) → Revisor final → pausa |
+| `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada + neutralización de marcas y bloqueo anti-sesgo) → Revisor final → pausa |
 | `backend/api/endpoints.py` | API Ninja (JWT obligatorio): carga de oficios/ofertas → Kafka, consulta por visibilidad de rol, bitácora, SSE `/stream` (`?token=`), `firmar` (analista_ti) → `visto-bueno` (directordti), `PUT /insumo`, `revision-director` (dictámenes; JWT directordti + `X-Director-Token`), descargas `.docx` |
 | `frontend/src/pantallas/` | Nuevo Proceso · Monitor Multiagente (SSE, 4 fases) · Bandeja de Revisión y Firma del Director |
 | `scripts/claude_cli_proxy.py` | Puente local OpenAI-compatible → `claude -p` (proveedor `LLM_PROVIDER=claude-cli`, puerto 8085, token obligatorio) |
@@ -76,12 +78,15 @@ Módulos clave:
 Herramientas MCP: `buscar_codigo_insumo` (acepta `categoria_compra`), `auditar_sesgo_y_marcas`,
 `consultar_plantillas_rag`, `verificar_regla_producto_superior`. Si devuelven `requiere_revision_humana` /
 `salida_de_escape`, el agente debe activar la Salida de Escape en lugar de decidir por su cuenta.
-`clasificar_categoria_compra` y `sugerir_codigos_insumo` (también en `mcp_server/herramientas.py`) son
-deterministas y se usan en proceso (orquestador y API); no amplían el contrato de 4 herramientas MCP.
+`clasificar_categoria_compra`, `sugerir_codigos_insumo`, `detectar_marcas`, `neutralizar_marcas` y
+`buscar_fragmentos_rag` (también en `mcp_server/herramientas.py`) son deterministas y se usan en proceso
+(agentes y API); no amplían el contrato de 4 herramientas MCP. `auditar_sesgo_y_marcas` es **estricto** por
+defecto (ninguna marca, ni en `excepciones_compatibilidad`).
 
 Roles (v2, tabla `roles`, sembrados por la migración `0005` y `seed_datos_ti`, un usuario de prueba por rol con
 `username` = código): `admin` (usuarios, roles, ABC RAG e insumos), `analista_ti` (crea/procesa expedientes,
-selecciona insumos, **firma técnica**), `directordti` (**Vo.Bo.** o devolución; dictámenes), `auditor` (consulta y
+selecciona insumos, justificaciones técnicas, **firma técnica**), `directordti` (**Vo.Bo.** o devolución; dictámenes;
+justificaciones técnicas), `auditor` (consulta y
 verificación SHA-256), `solicitante` (carga oficios y consulta solo los propios).
 
 ## 2. Reglas de gobernanza (NO negociables)
@@ -106,8 +111,11 @@ verificación SHA-256), `solicitante` (carga oficios y consulta solo los propios
    - **Salida de Escape**: ante ambigüedad, evidencia faltante, discrepancia entre modelos o fallo de
      herramientas, el agente activa `salida_de_escape_activa=True`, documenta `motivo_salida_escape`
      y el expediente pasa a `ESCAPE_HUMANO`. Es preferible escalar que inventar.
-4. **Especificaciones sin marcas.** Prohibido mencionar marcas o modelos registrados salvo excepción de
-   compatibilidad justificada por escrito (herramienta `auditar_sesgo_y_marcas`).
+4. **Documentos finales sin marcas.** La Especificación Técnica y el Dictamen nunca mencionan marcas ni modelos
+   (`auditar_sesgo_y_marcas` en modo estricto). El oficio inicial SÍ puede nombrarlos: se abre el subflujo de
+   **Justificación Técnica** (anexo `JustificacionTecnica` sellado en bitácora, aprobado con segregación antes de
+   la firma técnica) y cada marca se traduce a requisitos funcionales y de interoperabilidad neutrales.
+   `EjecucionGrafo.reanudar` tampoco aprueba sin la firma técnica previa del `analista_ti`.
 5. **Regla condicional del código de insumo.** El orquestador clasifica la compra (`equipo_computo`,
    `accesorios`, `software_licencias`, `desarrollo_servicios`). Hardware (equipo/accesorios, o sin clasificar) ⇒
    código **obligatorio** (sin código confiable ⇒ Salida de Escape; no se firma sin código). Software/servicios ⇒

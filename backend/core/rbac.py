@@ -67,9 +67,9 @@ ROLES_BASE: dict[str, dict[str, Any]] = {
     ROL_DIRECTOR: {
         "nombre": "Director(a) de TI",
         "descripcion": "Revisa expedientes firmados por el analista de TI y da el Visto Bueno final o los "
-                       "devuelve con observaciones.",
-        "permisos": ["expedientes.visto_bueno", "dictamenes.revisar", "expedientes.ver_todos", "bitacora.ver",
-                     "documentos.descargar"],
+                       "devuelve con observaciones; revisa y aprueba justificaciones técnicas de marcas.",
+        "permisos": ["expedientes.visto_bueno", "dictamenes.revisar", "justificaciones.gestionar",
+                     "expedientes.ver_todos", "bitacora.ver", "documentos.descargar"],
     },
     ROL_AUDITOR: {
         "nombre": "Auditor",

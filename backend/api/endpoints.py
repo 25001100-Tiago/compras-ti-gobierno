@@ -46,7 +46,8 @@ from core.eventos import (
     EVENTO_EVALUAR_OFERTA, EVENTO_EXPEDIENTE_RECIBIDO, EVENTO_GENERAR_ESPECIFICACION, publicar_evento,
 )
 from core.models import (
-    BitacoraGobernanza, CatalogoInsumo, EvaluacionOferta, ExpedienteCompra, Usuario, registrar_paso_bitacora,
+    BitacoraGobernanza, CatalogoInsumo, EvaluacionOferta, ExpedienteCompra, Usuario, hash_borrador_especificacion,
+    motivo_justificacion_no_aprobada, motivo_sin_firma_tecnica, registrar_paso_bitacora,
 )
 from core.rbac import ROL_ANALISTA, ROL_DIRECTOR, auth_jwt, auth_jwt_query, exigir_permiso, exigir_rol
 
@@ -61,7 +62,7 @@ _FASE_3 = {"agente_gestor_insumos", "agente_auditor_compras", "agente_evaluador_
 
 
 def fase_ui(agente_rol: str) -> int:
-    if agente_rol in {"orquestador", "agente_orquestador"}:
+    if agente_rol in {"orquestador", "agente_orquestador", "agente_justificacion_tecnica"}:
         return 1
     if agente_rol.startswith("agente_experto_"):
         return 2
@@ -120,8 +121,11 @@ def _expediente(e: ExpedienteCompra, completo: bool = False) -> dict[str, Any]:
         "ofertas_en_escape": sum(1 for o in ofertas if o.salida_de_escape_activa),
     }
     if completo:
+        from api.justificaciones import resumen_para_expediente
+
         insumo = e.insumo_asignado
         datos |= {
+            "justificacion_tecnica": resumen_para_expediente(e),
             "oficio_solicitud_texto": e.oficio_solicitud_texto,
             "borrador_especificacion": e.borrador_especificacion_json,
             "insumo": {"codigo_insumo": insumo.codigo_insumo, "nombre": insumo.nombre,
@@ -165,18 +169,19 @@ def _expediente_visible(request, expediente_id: int, qs=None) -> ExpedienteCompr
 
 
 # =========================================================================== utilidades
-def _texto_de_archivo(archivo: UploadedFile) -> str:
-    """Extrae texto Markdown con marcadores de página (PDF/DOCX) o lee texto plano."""
+def _texto_de_archivo(archivo: UploadedFile, extensiones: set[str] = EXTENSIONES) -> str:
+    """Extrae texto Markdown con marcadores de página (PDF/DOCX) o lee texto plano / Markdown."""
     from documentos.extractor import extraer_documento
 
     extension = Path(archivo.name or "").suffix.lower()
-    if extension not in EXTENSIONES:
-        raise HttpError(400, f"Formato no admitido '{extension or archivo.name}'. Use PDF, DOCX o TXT "
+    if extension not in extensiones:
+        raise HttpError(400, f"Formato no admitido '{extension or archivo.name}'. Use "
+                             f"{', '.join(sorted(e.lstrip('.').upper() for e in extensiones))} "
                              "(los .doc antiguos deben convertirse a .docx).")
     if archivo.size > settings.MAX_TAMANO_ARCHIVO_MB * 1024 * 1024:
         raise HttpError(413, f"El archivo supera {settings.MAX_TAMANO_ARCHIVO_MB} MB.")
     try:
-        if extension in {".txt", ".md"}:
+        if extension in {".txt", ".md", ".markdown"}:
             return archivo.read().decode("utf-8", errors="replace")
         with tempfile.NamedTemporaryFile(suffix=extension) as tmp:
             for bloque in archivo.chunks():
@@ -396,11 +401,6 @@ def _sha256(*partes: Any) -> str:
     return hashlib.sha256("|".join(str(p) for p in partes).encode("utf-8")).hexdigest()
 
 
-def _hash_borrador(expediente: ExpedienteCompra) -> str:
-    return hashlib.sha256(json.dumps(expediente.borrador_especificacion_json or {}, sort_keys=True,
-                                     ensure_ascii=False).encode("utf-8")).hexdigest()
-
-
 def _ultimo_hash(expediente: ExpedienteCompra) -> str:
     ultimo = BitacoraGobernanza.objects.filter(expediente=expediente).order_by("-paso_numero").first()
     return ultimo.hash_actual if ultimo else ""
@@ -422,6 +422,9 @@ def _validar_especificacion_lista(expediente: ExpedienteCompra) -> None:
                              "insumo y el expediente no tiene uno asignado.")
     if not auditar_sesgo_y_marcas(json.dumps(expediente.borrador_especificacion_json, ensure_ascii=False))["aprobado"]:
         raise HttpError(409, "La especificación contiene marcas o plazos irrealizables: no se puede firmar.")
+    motivo = motivo_justificacion_no_aprobada(expediente)
+    if motivo:
+        raise HttpError(409, motivo)
 
 
 def _aplicar_visto_bueno(expediente_id: int, usuario: Usuario, *, aprobado: bool, observaciones: str,
@@ -430,20 +433,12 @@ def _aplicar_visto_bueno(expediente_id: int, usuario: Usuario, *, aprobado: bool
     with transaction.atomic():
         e = get_object_or_404(ExpedienteCompra.objects.select_for_update(), pk=expediente_id)
         _exigir_integridad(e)
-        if not e.firmado_por_id or not e.hash_firma:
-            raise HttpError(409, "El Vo.Bo. requiere la firma técnica previa del rol 'analista_ti'.")
-        if e.estado != ExpedienteCompra.Estado.PENDIENTE_VISTO_BUENO:
-            raise HttpError(409, f"El expediente está en '{e.get_estado_display()}': el Vo.Bo. solo procede en "
-                                 "'pendiente_visto_bueno'.")
-        if e.firmado_por_id == usuario.pk:
+        if e.firmado_por_id and e.firmado_por_id == usuario.pk:
             raise HttpError(409, "Segregación de funciones: quien firma técnicamente no puede dar el Vo.Bo.")
-        firma = (BitacoraGobernanza.objects.filter(expediente=e, fase="firma_tecnica")
-                 .order_by("-paso_numero").first())
-        if firma is None or firma.salida_estructurada.get("hash_firma") != e.hash_firma:
-            raise HttpError(409, "La firma técnica no consta en la bitácora.")
+        motivo = motivo_sin_firma_tecnica(e, exigir_borrador_vigente=aprobado)
+        if motivo:
+            raise HttpError(409, f"Vo.Bo. improcedente. {motivo}")
         if aprobado:
-            if firma.salida_estructurada.get("hash_borrador") != _hash_borrador(e):
-                raise HttpError(409, "La especificación cambió después de la firma técnica: debe firmarse de nuevo.")
             _validar_especificacion_lista(e)
 
         ahora = timezone.now()
@@ -592,7 +587,7 @@ def firmar_expediente(request, expediente_id: int):
                                  "'Pendiente de revisión' o 'en_revision'.")
         _validar_especificacion_lista(e)
         ahora = timezone.now()
-        hash_borrador = _hash_borrador(e)
+        hash_borrador = hash_borrador_especificacion(e)
         hash_firma = _sha256(_ultimo_hash(e), e.pk, usuario.pk, usuario.username, hash_borrador, ahora.isoformat())
         ExpedienteCompra.objects.filter(pk=e.pk).update(
             firmado_por=usuario, fecha_firma=ahora, hash_firma=hash_firma,
@@ -673,6 +668,17 @@ def seleccionar_insumo(request, expediente_id: int, datos: SeleccionInsumoIn):
 
 
 # =========================================================================== descargas .docx
+def _exigir_documento_sin_marcas(contenido: dict, nombre: str) -> None:
+    """Defensa en profundidad (regla inviolable v2): ningún .docx oficial sale con marcas explícitas."""
+    from mcp_server.herramientas import auditar_sesgo_y_marcas
+
+    marcas = sorted({h["marca"] for h in auditar_sesgo_y_marcas(json.dumps(contenido, ensure_ascii=False))["hallazgos"]
+                     if h["tipo"] == "marca"})
+    if marcas:
+        raise HttpError(409, f"{nombre} contiene marcas explícitas ({', '.join(marcas)}): no se emite.")
+
+
+
 @router.get("/expedientes/{expediente_id}/especificacion.docx", auth=auth_jwt_query)
 def descargar_especificacion(request, expediente_id: int):
     from documentos.exportador import EspecificacionTecnica, generar_especificacion_docx
@@ -686,6 +692,7 @@ def descargar_especificacion(request, expediente_id: int):
     if firma is None:
         raise HttpError(409, "No consta la firma del Director en la bitácora.")
     b = e.borrador_especificacion_json or {}
+    _exigir_documento_sin_marcas(b, "La especificación")
     insumo = e.insumo_asignado
     datos = EspecificacionTecnica(
         codigo_expediente=e.codigo_expediente, titulo=b.get("titulo") or "Especificación técnica",
@@ -716,6 +723,7 @@ def descargar_dictamen(request, oferta_id: int):
         expediente__in=_expedientes_visibles(request)), pk=oferta_id)
     if not oferta.aprobado_por_director:
         raise HttpError(409, "El dictamen aún no está aprobado por el Director de TI.")
+    _exigir_documento_sin_marcas({"matriz": oferta.matriz_evaluacion_json}, "El dictamen")
     try:
         with tempfile.TemporaryDirectory() as tmp:
             ruta = dictamen_desde_oferta(oferta, Path(tmp) / "dictamen.docx")

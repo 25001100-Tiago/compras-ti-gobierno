@@ -9,15 +9,21 @@ El AgenteEvaluadorOfertas combina tres controles para no alucinar:
 2. Se verifica de forma determinista que lo citado conste en esa página y se recalifica con la
    herramienta MCP ``verificar_regla_producto_superior`` (SUPERA_VALIDO ⇒ cumple).
 3. El modelo auditor (otro proveedor) hace la validación cruzada de la matriz.
+4. v2: el dictamen sale 100 % sin marcas — lo ofertado se traduce con la Justificación Técnica del expediente
+   (``neutralizar_marcas``) y ``auditar_sesgo_y_marcas`` (modo estricto) bloquea cualquier marca restante.
 Cualquier evidencia faltante, cita no verificable o discrepancia activa la Salida de Escape.
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from typing import Optional
 
-from core.models import EvaluacionOferta, ExpedienteCompra, sellar_dictamen
+from core.models import (
+    EvaluacionOferta, ExpedienteCompra, JustificacionTecnica, sellar_dictamen, verificar_sello_justificacion,
+)
+from mcp_server.herramientas import neutralizar_marcas
 
 from . import prompts
 from .comun import (
@@ -167,6 +173,35 @@ def construir_grafo_dictamen(deps: Dependencias, checkpointer=None):
                           + ("; ".join(cruzada.discrepancias) or (cruzada.motivo_escape or "")),
                           corregidos, cruzada.discrepancias)
 
+        # 4) Dictamen 100 % sin marcas: la cita literal de la oferta (que puede nombrar la marca ofertada) ya se
+        #    verificó en su página; en el documento se traduce al requisito neutral de la Justificación Técnica y el
+        #    control anti-sesgo (modo estricto) bloquea cualquier marca que siga presente.
+        justificacion = JustificacionTecnica.objects.filter(expediente=oferta.expediente).first()
+        if justificacion is not None and (justificacion.estado != JustificacionTecnica.Estado.APROBADA
+                                          or not verificar_sello_justificacion(justificacion)):
+            return escape("La Justificación Técnica de marcas del expediente no está aprobada o no coincide con su "
+                          "sello en la bitácora.", corregidos)
+        equivalencias = justificacion.equivalencias() if justificacion else {}
+        evidencia_literal, neutralizados = [], []
+        for item in corregidos:
+            cambios, reemplazos = {}, []
+            for campo in ("requisito", "especificacion_minima", "ofertado_por_proveedor", "justificacion"):
+                neutral = neutralizar_marcas(getattr(item, campo) or "", equivalencias)
+                if neutral["reemplazos"]:
+                    cambios[campo] = neutral["texto"]
+                    reemplazos += neutral["reemplazos"]
+            if reemplazos:
+                evidencia_literal.append({"requisito": item.requisito, "ofertado_literal": item.ofertado_por_proveedor,
+                                          "pagina_evidencia": item.pagina_evidencia, "reemplazos": reemplazos})
+            neutralizados.append(item.model_copy(update=cambios))
+        auditoria = ctx.herramienta("auditar_sesgo_y_marcas", especificacion_json=json.dumps(
+            {"matriz": [i.model_dump() for i in neutralizados]}, ensure_ascii=False))
+        marcas_restantes = [h for h in auditoria.get("hallazgos", []) if h.get("tipo") == "marca"]
+        if marcas_restantes:
+            return escape("El auditor anti-sesgo bloqueó el dictamen: contiene marcas explícitas ("
+                          + ", ".join(sorted({h["marca"] for h in marcas_restantes})) + ").", neutralizados)
+        corregidos = neutralizados
+
         calificaciones = {i.calificacion_item for i in corregidos}
         resultado = ResultadoEvaluacion(
             salida_de_escape=False, items=corregidos,
@@ -183,7 +218,12 @@ def construir_grafo_dictamen(deps: Dependencias, checkpointer=None):
             return escape("El dictamen calculado por el modelo de datos difiere del agente.", corregidos)
         sello = sellar_dictamen(oferta, agente_rol="agente_evaluador_ofertas",
                                 modelo_llm=", ".join(dict.fromkeys(ctx.modelos)))
-        salida = {**resultado.model_dump(), "hash_dictamen": sello.hash_actual}
+        salida = {**resultado.model_dump(), "hash_dictamen": sello.hash_actual,
+                  "auditoria_antisesgo_dictamen": {"aprobado": True, "modo": auditoria.get("modo", "estricto"),
+                                                   "marcas_neutralizadas": len(evidencia_literal)},
+                  "evidencia_literal_oferta": evidencia_literal,
+                  "anexo_justificacion": {"requerido": justificacion is not None,
+                                          "sellado_en_bitacora": justificacion is not None}}
         return salida, {"evaluacion": salida}
 
     def documento(estado: dict):

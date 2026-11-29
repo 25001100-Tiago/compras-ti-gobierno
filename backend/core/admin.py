@@ -6,6 +6,8 @@ from .models import (
     DocumentoPrecedenteRAG,
     EvaluacionOferta,
     ExpedienteCompra,
+    FragmentoDocumentoRAG,
+    JustificacionTecnica,
     Rol,
     Usuario,
 )
@@ -38,10 +40,48 @@ class CatalogoInsumoAdmin(admin.ModelAdmin):
 
 @admin.register(DocumentoPrecedenteRAG)
 class DocumentoPrecedenteRAGAdmin(admin.ModelAdmin):
-    list_display = ("titulo", "tipo_documento", "area_tecnica")
-    list_filter = ("tipo_documento", "area_tecnica")
+    """Solo consulta: el ABC con indexación de vectores se hace por ``/api/rag/documentos``."""
+
+    list_display = ("titulo", "tipo_documento", "area_tecnica", "version", "estado_indexacion", "activo")
+    list_filter = ("tipo_documento", "area_tecnica", "estado_indexacion", "activo")
     search_fields = ("titulo", "contenido_markdown")
     exclude = ("embedding",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(FragmentoDocumentoRAG)
+class FragmentoDocumentoRAGAdmin(admin.ModelAdmin):
+    list_display = ("documento", "numero", "pagina")
+    list_filter = ("documento__tipo_documento",)
+    exclude = ("embedding",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(JustificacionTecnica)
+class JustificacionTecnicaAdmin(admin.ModelAdmin):
+    """Solo consulta: el anexo se edita y aprueba por la API para quedar sellado en la bitácora."""
+
+    list_display = ("expediente", "estado", "categoria_motivo", "version", "aprobado_por", "fecha_aprobacion")
+    list_filter = ("estado", "categoria_motivo")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class EvaluacionOfertaInline(admin.TabularInline):

@@ -8,6 +8,7 @@ from typing import Any
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.utils import timezone
 from pgvector.django import VectorField
 
 DIMENSION_EMBEDDING = 384
@@ -120,26 +121,72 @@ class CatalogoInsumo(models.Model):
 
 
 class DocumentoPrecedenteRAG(models.Model):
-    """Especificación o dictamen histórico aprobado que sirve de base para RAG."""
+    """Documento de la base de conocimiento RAG (v2): normativa, plantillas o guías técnicas.
+
+    El texto completo se fragmenta en :class:`FragmentoDocumentoRAG` (los vectores del índice). ``embedding``
+    conserva el vector del documento completo para el ranking por documento de ``consultar_plantillas_rag``.
+    Solo los documentos ``activo`` con ``estado_indexacion = indexado`` se recuperan.
+    """
 
     class TipoDocumento(models.TextChoices):
-        ESPECIFICACION = "especificacion", "Especificación técnica"
-        DICTAMEN = "dictamen", "Dictamen técnico"
+        NORMATIVA = "normativa", "Normativa"
+        PLANTILLA_ESPECIFICACION = "plantilla_especificacion", "Plantilla / precedente de especificación técnica"
+        PLANTILLA_DICTAMEN = "plantilla_dictamen", "Plantilla / precedente de dictamen técnico"
+        GUIA_TECNICA = "guia_tecnica", "Guía técnica"
+
+    class EstadoIndexacion(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente de indexar"
+        INDEXADO = "indexado", "Indexado"
+        ERROR = "error", "Error de indexación"
+        PURGADO = "purgado", "Vectores purgados (baja)"
 
     titulo = models.CharField(max_length=255, unique=True)
-    tipo_documento = models.CharField(max_length=20, choices=TipoDocumento.choices, db_index=True)
-    area_tecnica = models.CharField(max_length=32, choices=AreaTecnica.choices, db_index=True)
+    tipo_documento = models.CharField(max_length=32, choices=TipoDocumento.choices, db_index=True)
+    area_tecnica = models.CharField(max_length=32, choices=AreaTecnica.choices, blank=True, db_index=True)
+    version = models.CharField(max_length=32, default="1.0")
+    nombre_archivo = models.CharField(max_length=255, blank=True)
+    archivo = models.FileField(upload_to="rag/%Y/", null=True, blank=True)
     contenido_markdown = models.TextField()
     metadatos = models.JSONField(default=dict, blank=True)
     embedding = VectorField(dimensions=DIMENSION_EMBEDDING, null=True, blank=True)
+    estado_indexacion = models.CharField(max_length=16, choices=EstadoIndexacion.choices,
+                                         default=EstadoIndexacion.PENDIENTE, db_index=True)
+    activo = models.BooleanField(default=True, db_index=True)
+    creado_por = models.ForeignKey(Usuario, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="documentos_rag")
+    fecha_carga = models.DateTimeField(default=timezone.now, editable=False)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+    fecha_indexacion = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["tipo_documento", "titulo"]
-        verbose_name = "documento precedente (RAG)"
-        verbose_name_plural = "documentos precedentes (RAG)"
+        verbose_name = "documento RAG"
+        verbose_name_plural = "documentos RAG"
 
     def __str__(self) -> str:
         return f"[{self.tipo_documento}] {self.titulo}"
+
+
+class FragmentoDocumentoRAG(models.Model):
+    """Fragmento (chunk) indexado de un documento RAG: un vector del índice con sus metadatos."""
+
+    documento = models.ForeignKey(DocumentoPrecedenteRAG, on_delete=models.CASCADE, related_name="fragmentos")
+    numero = models.PositiveIntegerField()
+    pagina = models.PositiveIntegerField(null=True, blank=True)
+    contenido = models.TextField()
+    # Copia desnormalizada para filtrar sin JOIN y auditar el índice: documento_id, tipo_documento, …
+    metadatos = models.JSONField(default=dict, blank=True)
+    embedding = VectorField(dimensions=DIMENSION_EMBEDDING)
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["documento", "numero"]
+        constraints = [models.UniqueConstraint(fields=["documento", "numero"], name="fragmento_rag_unico")]
+        verbose_name = "fragmento RAG"
+        verbose_name_plural = "fragmentos RAG (índice vectorial)"
+
+    def __str__(self) -> str:
+        return f"{self.documento_id}#{self.numero}"
 
 
 class ExpedienteCompra(models.Model):
@@ -204,6 +251,70 @@ class ExpedienteCompra(models.Model):
     @property
     def codigo_insumo_obligatorio(self) -> bool:
         return codigo_insumo_obligatorio(self.categoria_compra)
+
+
+class JustificacionTecnica(models.Model):
+    """Anexo de Justificación Técnica de marcas/modelos mencionados en el oficio inicial (v2).
+
+    El oficio SÍ puede nombrar una marca ("licencias Microsoft 365 E5"); en lugar de rechazarlo, el grafo abre
+    este subflujo: se documenta el motivo técnico/operativo (compatibilidad, continuidad, estandarización) y la
+    traducción de cada marca a ``requisitos_neutrales`` (características funcionales y de interoperabilidad).
+    La marca vive SOLO en este anexo: la especificación final y el dictamen permanecen 100 % libres de marcas.
+
+    Cada cambio se sella en ``BitacoraGobernanza`` (fase ``justificacion_tecnica``) con ``hash_contenido``;
+    :func:`verificar_sello_justificacion` exige que el último sello coincida con el contenido vigente.
+    """
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente de documentar el motivo técnico"
+        PROPUESTA = "propuesta", "Propuesta por el agente, pendiente de revisión humana"
+        DOCUMENTADA = "documentada", "Documentada por un humano, pendiente de aprobación"
+        APROBADA = "aprobada", "Aprobada"
+
+    class CategoriaMotivo(models.TextChoices):
+        COMPATIBILIDAD = "compatibilidad", "Compatibilidad / integración con la plataforma existente"
+        CONTINUIDAD_OPERATIVA = "continuidad_operativa", "Continuidad operativa"
+        ESTANDARIZACION_SEGURIDAD = "estandarizacion_seguridad", "Estandarización de seguridad"
+        OTRO = "otro", "Otro motivo técnico"
+
+    expediente = models.OneToOneField(ExpedienteCompra, on_delete=models.PROTECT, related_name="justificacion_tecnica")
+    marcas_detectadas = models.JSONField(default=list, blank=True,
+                                         help_text="[{marca, fragmento}] detectadas en el oficio inicial.")
+    motivo_tecnico = models.TextField(blank=True)
+    categoria_motivo = models.CharField(max_length=32, choices=CategoriaMotivo.choices, blank=True)
+    requisitos_neutrales = models.JSONField(default=list, blank=True,
+                                            help_text="[{marca, requisito_funcional}] sin marcas.")
+    estado = models.CharField(max_length=16, choices=Estado.choices, default=Estado.PENDIENTE, db_index=True)
+    propuesta_por_agente = models.BooleanField(default=False)
+    actualizado_por = models.ForeignKey(Usuario, null=True, blank=True, on_delete=models.PROTECT,
+                                        related_name="justificaciones_editadas")
+    aprobado_por = models.ForeignKey(Usuario, null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="justificaciones_aprobadas")
+    fecha_aprobacion = models.DateTimeField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "justificación técnica de marcas"
+        verbose_name_plural = "justificaciones técnicas de marcas"
+
+    def __str__(self) -> str:
+        return f"{self.expediente_id} ({self.estado})"
+
+    def contenido_sellable(self) -> dict[str, Any]:
+        return {"expediente_id": self.expediente_id, "marcas_detectadas": self.marcas_detectadas,
+                "motivo_tecnico": self.motivo_tecnico, "categoria_motivo": self.categoria_motivo,
+                "requisitos_neutrales": self.requisitos_neutrales, "estado": self.estado,
+                "aprobado_por_id": self.aprobado_por_id, "version": self.version}
+
+    def hash_contenido(self) -> str:
+        return hashlib.sha256(_json_canonico(self.contenido_sellable()).encode("utf-8")).hexdigest()
+
+    def equivalencias(self) -> dict[str, str]:
+        """``{marca en minúsculas: requisito funcional neutral}`` para traducir menciones de la marca."""
+        return {str(r.get("marca", "")).strip().lower(): str(r.get("requisito_funcional", "")).strip()
+                for r in self.requisitos_neutrales or [] if r.get("marca") and r.get("requisito_funcional")}
 
 
 class EvaluacionOferta(models.Model):
@@ -459,3 +570,75 @@ def sellar_dictamen(oferta: EvaluacionOferta, *, agente_rol: str = "agente_dicta
     EvaluacionOferta.objects.filter(pk=oferta.pk).update(hash_dictamen_final=registro.hash_actual)
     oferta.hash_dictamen_final = registro.hash_actual
     return registro
+
+
+# =========================================================================== justificación técnica (v2)
+FASE_JUSTIFICACION = "justificacion_tecnica"
+
+
+def sellar_justificacion(justificacion: JustificacionTecnica, *, agente_rol: str, accion: str,
+                         usuario: Usuario | None = None, modelo_llm: str = "humano",
+                         extra: dict | None = None) -> BitacoraGobernanza:
+    """Sella en bitácora el contenido vigente del anexo (copia íntegra + ``hash_contenido``)."""
+    return registrar_paso_bitacora(
+        justificacion.expediente, agente_rol=agente_rol, fase=FASE_JUSTIFICACION,
+        entrada_resumen={"justificacion_id": justificacion.pk, "accion": accion},
+        salida_estructurada={"accion": accion, "anexo": "justificacion_tecnica",
+                             "justificacion_tecnica": justificacion.contenido_sellable(),
+                             "hash_contenido": justificacion.hash_contenido(), **(extra or {})},
+        modelo_llm=modelo_llm, usuario=usuario, accion=accion,
+    )
+
+
+def registro_sello_justificacion(justificacion: JustificacionTecnica) -> BitacoraGobernanza | None:
+    return (BitacoraGobernanza.objects.filter(expediente_id=justificacion.expediente_id, fase=FASE_JUSTIFICACION)
+            .order_by("-paso_numero").first())
+
+
+def verificar_sello_justificacion(justificacion: JustificacionTecnica) -> bool:
+    """True si el último sello del anexo en bitácora corresponde exactamente al contenido vigente y la cadena
+    de hashes del expediente es íntegra (un cambio sin sellar, o un sello alterado, lo invalida)."""
+    registro = registro_sello_justificacion(justificacion)
+    return (registro is not None
+            and (registro.salida_estructurada or {}).get("hash_contenido") == justificacion.hash_contenido()
+            and BitacoraGobernanza.verificar_integridad_expediente(justificacion.expediente_id))
+
+
+def motivo_justificacion_no_aprobada(expediente: ExpedienteCompra) -> str | None:
+    """Motivo por el que el anexo de justificación impide firmar/aprobar; None si no aplica o está en regla."""
+    justificacion = JustificacionTecnica.objects.filter(expediente=expediente).first()
+    if justificacion is None:
+        return None
+    if justificacion.estado != JustificacionTecnica.Estado.APROBADA:
+        return (f"El oficio menciona marcas/modelos y su Justificación Técnica está en "
+                f"'{justificacion.get_estado_display()}': debe aprobarse antes de firmar.")
+    if not verificar_sello_justificacion(justificacion):
+        return "La Justificación Técnica no coincide con su sello en la bitácora."
+    return None
+
+
+# =========================================================================== firma técnica (v2)
+def hash_borrador_especificacion(expediente: ExpedienteCompra) -> str:
+    return hashlib.sha256(json.dumps(expediente.borrador_especificacion_json or {}, sort_keys=True,
+                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def motivo_sin_firma_tecnica(expediente: ExpedienteCompra, *, exigir_borrador_vigente: bool = True) -> str | None:
+    """Motivo por el que la especificación NO tiene una firma técnica válida del ``analista_ti``; None si la tiene.
+
+    Válida = campos de firma presentes, estado ``pendiente_visto_bueno``, registro ``firma_tecnica`` del rol
+    ``analista_ti`` en bitácora con el mismo ``hash_firma`` y (opcionalmente) el borrador sin cambios.
+    """
+    if not expediente.firmado_por_id or not expediente.hash_firma:
+        return "La aprobación requiere la firma técnica previa del rol 'analista_ti'."
+    if expediente.estado != ExpedienteCompra.Estado.PENDIENTE_VISTO_BUENO:
+        return (f"El expediente está en '{expediente.get_estado_display()}': la aprobación solo procede en "
+                "'pendiente_visto_bueno'.")
+    firma = (BitacoraGobernanza.objects.filter(expediente=expediente, fase="firma_tecnica")
+             .order_by("-paso_numero").first())
+    if (firma is None or firma.salida_estructurada.get("hash_firma") != expediente.hash_firma
+            or firma.rol_usuario != "analista_ti" or firma.usuario_id != expediente.firmado_por_id):
+        return "La firma técnica no consta en la bitácora."
+    if exigir_borrador_vigente and firma.salida_estructurada.get("hash_borrador") != hash_borrador_especificacion(expediente):
+        return "La especificación cambió después de la firma técnica: debe firmarse de nuevo."
+    return None

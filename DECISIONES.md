@@ -152,7 +152,53 @@ datos que el oficio no trae (p. ej. presupuesto PoE, si las horas son hábiles o
 Es el comportamiento deseado por la regla "cero alucinaciones": el sistema pide el dato al humano en lugar de
 inventarlo. La tasa de resolución automática se reporta como métrica aparte en `metricas_exito.md`.
 
+## v2 · Bloque B
+
+### D-23 · `EjecucionGrafo.reanudar` exige la firma técnica previa
+- La aprobación de una especificación por código (reanudar el grafo pausado o `aplicar_decision_director`) pasa
+  por `exigir_firma_tecnica_para_aprobar`: firma del `analista_ti` presente, estado `pendiente_visto_bueno`,
+  registro `firma_tecnica` en bitácora con el mismo hash y usuario, borrador sin cambios desde la firma, bitácora
+  íntegra y (si aplica) Justificación Técnica aprobada y sellada. Si falta algo se lanza
+  `AprobacionSinFirmaTecnica` **antes** de reanudar: el grafo sigue pausado y no se escribe nada.
+- La verificación vive en `core.models.motivo_sin_firma_tecnica` y la usan también los endpoints de Vo.Bo. (una
+  sola regla para API y código). Aprobar por `reanudar` deja el estado v2 `aprobado`; observar sigue sin requerir
+  firma y deja sin efecto cualquier firma previa.
+
+### D-24 · Marcas en el oficio: subflujo de Justificación Técnica, documentos finales sin marcas
+- Antes, una marca en el oficio solo se eliminaba por re-redacción. Ahora es legítimo pedir compatibilidad con la
+  plataforma existente: el orquestador la detecta (`detectar_marcas`, determinista, absorbe el modelo/edición:
+  "Microsoft 365 E5", "Cisco Catalyst 9300") y el grafo pasa por `agente_justificacion_tecnica`.
+- El anexo `JustificacionTecnica` (1:1 con el expediente) guarda marcas, motivo, categoría y
+  `requisitos_neutrales`. Cada cambio se sella en bitácora (fase `justificacion_tecnica`, contenido completo +
+  `hash_contenido`); `verificar_sello_justificacion` exige que el último sello coincida con el contenido vigente.
+- El experto recibe solo los requisitos ya neutrales. `auditar_sesgo_y_marcas` pasa a **modo estricto por
+  defecto**: ninguna marca, ni siquiera en `excepciones_compatibilidad` (el modo heredado queda con
+  `permitir_excepciones=True`). Esto **sustituye** la excepción de compatibilidad de la regla 4 de CLAUDE.md:
+  la justificación existe, pero en el anexo, no en el documento.
+- Dictamen: la cita literal de la oferta (que sí puede nombrar la marca ofertada) se verifica en su página y luego
+  se traduce con las equivalencias del anexo (`neutralizar_marcas`); el auditor anti-sesgo bloquea cualquier marca
+  restante (Salida de Escape). La cita literal queda en la bitácora del evaluador (`evidencia_literal_oferta`).
+  Las descargas `.docx` repiten el control (defensa en profundidad).
+- `detectar_marcas`/`neutralizar_marcas` se usan en proceso, como `clasificar_categoria_compra`: no amplían el
+  contrato de 4 herramientas MCP.
+- Segregación: quien documentó la última versión no la aprueba. Permiso `justificaciones.gestionar` también para
+  `directordti` (migración `0007`).
+- Si el oficio no trae el motivo, el agente lo deja vacío (estado `pendiente`) en lugar de inventarlo; el flujo
+  continúa y la firma queda bloqueada hasta que un humano lo documente y otro lo apruebe.
+
+### D-25 · Índice vectorial RAG por fragmentos
+- Se extiende `DocumentoPrecedenteRAG` (sin tabla nueva de documentos) con versión, archivo, estado de
+  indexación, activo, autor y fechas; tipos `normativa`, `plantilla_especificacion`, `plantilla_dictamen`,
+  `guia_tecnica` (los heredados `especificacion`/`dictamen` se migran y se aceptan como alias en la herramienta).
+- `FragmentoDocumentoRAG`: un vector de 384 dims por fragmento (~900 caracteres, solapamiento 150, página de
+  origen) con metadatos desnormalizados. Re-indexar reemplaza todos los vectores en una transacción; la baja los
+  purga. El ranking de `consultar_plantillas_rag` sigue siendo por documento (no altera los resultados de la
+  evaluación) y añade los fragmentos más relevantes; solo se recuperan documentos activos e indexados.
+- La baja por defecto es lógica (conserva el registro citado por expedientes anteriores); `?definitivo=true` borra.
+- `PUT` multipart requiere `ninja.compatibility.files.fix_request_files_middleware`.
+
 ## Pendientes conocidos
+- Frontend: pantallas para el anexo de Justificación Técnica y el ABC RAG (la API ya está disponible).
 - **Saldo en OpenRouter**: la cuenta tiene `total_credits = 0` (el tope de USD 100 de la key es un límite de gasto, no
   saldo). Con créditos: `pytest -m openrouter`, `evaluar_calidad_mlflow.py --llm openrouter` y
   `auditoria_e2e.py --llm openrouter`.
