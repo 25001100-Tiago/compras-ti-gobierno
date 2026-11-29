@@ -352,6 +352,26 @@ def test_auditar_detecta_marcas_con_separadores(texto, marca):
     assert marca in {h["marca"] for h in r["hallazgos"]}
 
 
+@pytest.mark.parametrize("texto, debe_marcar", [
+    # Regresión Fase 5 (evaluación con Claude): un SLA de servicio en horas no es un plazo de entrega irrealizable.
+    ("Plazo máximo de atención y reparación en sitio: 8 horas hábiles", False),
+    ("Tiempo de respuesta de soporte técnico: 4 horas; reemplazo de partes con instalación en 24 horas", False),
+    ("Plazo de entrega de los equipos: 48 horas", True),
+    ("Entrega e instalación en 24 horas", True),
+])
+def test_auditar_distingue_sla_de_plazo_de_entrega(texto, debe_marcar):
+    r = herramientas.auditar_sesgo_y_marcas(json.dumps({"slas": [texto]}))
+    assert any(h["tipo"] == "plazo_irrealizable" for h in r["hallazgos"]) is debe_marcar
+
+
+def test_justificacion_nombra_maximo_cuando_menor_es_mejor():
+    # Regresión Fase 5: "inferior al mínimo '8 horas'" contradecía un requisito de máximo y el auditor escalaba.
+    r = herramientas.verificar_regla_producto_superior("Tiempo de respuesta de soporte técnico: Máximo 8 horas", "24 horas")
+    assert r["calificacion_item"] == "NO_CUMPLE" and "máximo permitido" in r["justificacion"]
+    r = herramientas.verificar_regla_producto_superior("Memoria RAM: Mínimo 16 GB", "32 GB")
+    assert "mínimo exigido" in r["justificacion"]
+
+
 def test_auditar_json_invalido():
     r = herramientas.auditar_sesgo_y_marcas("{no es json")
     assert r["aprobado"] is False and "JSON inválido" in r["error"]

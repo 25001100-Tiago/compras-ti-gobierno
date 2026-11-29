@@ -31,7 +31,7 @@ from django.conf import settings  # noqa: E402
 from agentes.grafo_dictamen import ejecutar_grafo_dictamen  # noqa: E402
 from agentes.grafo_especificacion import ejecutar_grafo_especificacion  # noqa: E402
 from agentes.infraestructura import (  # noqa: E402
-    Dependencias, LLMSimulado, PublicadorKafka, crear_cliente_herramientas, openrouter_configurado,
+    Dependencias, LLMSimulado, PublicadorKafka, crear_cliente_herramientas, llm_configurado,
 )
 from core.models import BitacoraGobernanza, EvaluacionOferta, ExpedienteCompra  # noqa: E402
 from test_flujo_multiagente import (  # noqa: E402
@@ -41,7 +41,7 @@ from test_flujo_multiagente import (  # noqa: E402
 
 
 def dependencias(guion_principal) -> Dependencias:
-    if openrouter_configurado():
+    if llm_configurado():
         base = Dependencias.produccion()
         return Dependencias(base.llm_principal, base.llm_auditor, crear_cliente_herramientas(), PublicadorKafka())
     return Dependencias(LLMSimulado("mock/claude-principal", guion_principal),
@@ -51,7 +51,7 @@ def dependencias(guion_principal) -> Dependencias:
 
 def main() -> None:
     sufijo = uuid.uuid4().hex[:6].upper()
-    print(f"modo_llm={'openrouter' if openrouter_configurado() else 'simulado'} mcp={settings.MCP_URL or 'en-proceso'} "
+    print(f"modo_llm={settings.LLM_PROVIDER if llm_configurado() else 'simulado'} mcp={settings.MCP_URL or 'en-proceso'} "
           f"kafka_topico={settings.KAFKA_TOPIC_AVANCE_AGENTES} mlflow={settings.MLFLOW_TRACKING_URI}")
 
     expediente = ExpedienteCompra.objects.create(

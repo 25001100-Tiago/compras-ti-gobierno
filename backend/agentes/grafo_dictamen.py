@@ -72,17 +72,30 @@ def _clave(texto: str) -> str:
     return _normalizar(texto).strip(" .:")
 
 
+def requisitos_evaluables(espec: dict) -> list[dict]:
+    """Características de la especificación + la garantía (campo propio) como requisito verificable.
+
+    Defecto encontrado con LLM reales: la garantía vivía fuera de ``caracteristicas`` y ningún ítem del
+    dictamen la verificaba; el Revisor Final lo detectó y escaló. Ahora se evalúa siempre.
+    """
+    requisitos = [dict(c) for c in espec.get("caracteristicas") or []]
+    garantia = (espec.get("garantia") or "").strip()
+    if garantia and not any(_clave(c["caracteristica"]).startswith("garantia") for c in requisitos):
+        requisitos.append({"caracteristica": "Garantía", "especificacion_minima": garantia})
+    return requisitos
+
+
 def construir_grafo_dictamen(deps: Dependencias, checkpointer=None):
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.graph import END, START, StateGraph
 
     @instrumentar(deps, agente_rol="agente_evaluador_ofertas", fase="evaluacion_oferta", grafo=GRAFO,
                   entrada=lambda e: {"oferta_id": e["oferta_id"],
-                                     "requisitos": len(e.get("especificacion", {}).get("caracteristicas", []))})
+                                     "requisitos": len(requisitos_evaluables(e.get("especificacion", {})))})
     def agente_evaluador_ofertas(estado: dict, ctx: ContextoNodo):
         oferta = EvaluacionOferta.objects.select_related("expediente").get(pk=estado["oferta_id"])
         espec = estado["especificacion"]
-        caracteristicas = espec.get("caracteristicas") or []
+        caracteristicas = requisitos_evaluables(espec)
 
         def escape(motivo: str, items: list[ItemEvaluadoLLM], discrepancias: list[str] | None = None):
             resultado = ResultadoEvaluacion(salida_de_escape=True, motivo_escape=motivo, items=items,

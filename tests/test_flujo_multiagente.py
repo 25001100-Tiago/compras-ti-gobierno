@@ -23,7 +23,7 @@ from agentes.grafo_dictamen import ejecutar_grafo_dictamen, evidencia_en_pagina,
 from agentes.grafo_especificacion import MAX_CICLOS_REREDACCION, ejecutar_grafo_especificacion
 from agentes.infraestructura import (
     ClienteHerramientasEnProceso, ClienteMCP, Dependencias, LLMOpenRouter, LLMSimulado, PublicadorKafka,
-    PublicadorMemoria, openrouter_configurado,
+    PublicadorMemoria, crear_llms_reales, llm_configurado,
 )
 from core.models import BitacoraGobernanza, EvaluacionOferta, ExpedienteCompra
 from mcp_server.herramientas import auditar_sesgo_y_marcas
@@ -54,7 +54,7 @@ Presentamos nuestra oferta para el evento de cotización.
 | Memoria RAM | 32 GB DDR5 |
 | Procesador | 12 núcleos, 4.5 GHz |
 <!-- pagina 3 -->
-Almacenamiento: 1 TB SSD NVMe. Garantía de 3 años en sitio.
+Almacenamiento: 1 TB SSD NVMe. Garantía de 5 años en sitio.
 """
 
 OFERTA_INCOMPLETA = """<!-- pagina 1 -->
@@ -135,6 +135,9 @@ ITEMS_SUPERIORES = [
     {"requisito": "Núcleos del procesador", "especificacion_minima": "Mínimo 8 núcleos",
      "ofertado_por_proveedor": "12 núcleos, 4.5 GHz", "pagina_evidencia": 2, "calificacion_item": "SUPERA_VALIDO",
      "justificacion": "12 > 8 núcleos"},
+    # La garantía de la especificación también se evalúa (defecto encontrado con LLM reales).
+    {"requisito": "Garantía", "especificacion_minima": "3 años en sitio", "ofertado_por_proveedor": "5 años en sitio",
+     "pagina_evidencia": 3, "calificacion_item": "SUPERA_VALIDO", "justificacion": "5 años > 3 años"},
 ]
 
 
@@ -312,8 +315,8 @@ def test_oferta_con_producto_superior_es_si_cumple(semilla):
 
     assert estado["estado_flujo"] == "PENDIENTE_REVISION_HUMANA" and ejecucion.pausado
     assert oferta.dictamen_binario == EvaluacionOferta.Dictamen.SI_CUMPLE
-    assert [i["calificacion_item"] for i in oferta.matriz_evaluacion_json] == ["SUPERA_VALIDO"] * 3
-    assert [i["pagina_evidencia"] for i in oferta.matriz_evaluacion_json] == [2, 3, 2]
+    assert [i["calificacion_item"] for i in oferta.matriz_evaluacion_json] == ["SUPERA_VALIDO"] * 4
+    assert [i["pagina_evidencia"] for i in oferta.matriz_evaluacion_json] == [2, 3, 2, 3]
     assert all("Regla de producto superior" in i["justificacion"] for i in oferta.matriz_evaluacion_json)
     assert len(oferta.hash_dictamen_final) == 64
     assert oferta.aprobado_por_director is False
@@ -362,6 +365,8 @@ def test_oferta_incompleta_activa_salida_de_escape(semilla):
          "ofertado_por_proveedor": None, "pagina_evidencia": None, "calificacion_item": None},
         {"requisito": "Núcleos del procesador", "especificacion_minima": "Mínimo 8 núcleos",
          "ofertado_por_proveedor": "8 núcleos", "pagina_evidencia": 2, "calificacion_item": "CUMPLE"},
+        {"requisito": "Garantía", "especificacion_minima": "3 años en sitio",
+         "ofertado_por_proveedor": None, "pagina_evidencia": None, "calificacion_item": None},
     ]
     deps = deps_mock(guion_evaluador(items))
     estado = ejecutar_grafo_dictamen(oferta, deps).estado
@@ -458,20 +463,21 @@ def test_mlflow_autolog_de_langchain_se_activa(settings, monkeypatch):
 def test_evento_generar_especificacion_sin_api_key_no_ejecuta(expediente_oficio, settings):
     from core.eventos import procesar_evento
 
+    settings.LLM_PROVIDER = "openrouter"
     settings.OPENROUTER_API_KEY = "tu_api_key_aqui"
     resultado = procesar_evento({"tipo": "GENERAR_ESPECIFICACION", "expediente_id": expediente_oficio.pk})
-    assert resultado == {"ignorado": True, "motivo": "OPENROUTER_API_KEY no configurada"}
+    assert resultado == {"ignorado": True, "motivo": "LLM no configurado (LLM_PROVIDER=openrouter)"}
 
 
-# =========================================================================== modo real (OpenRouter)
-requiere_openrouter = pytest.mark.skipif(not openrouter_configurado(), reason="OPENROUTER_API_KEY no configurada")
+# =========================================================================== modo real (claude-cli u OpenRouter)
+requiere_llm = pytest.mark.skipif(not llm_configurado(), reason="LLM real no configurado (LLM_PROVIDER)")
 
 
 def deps_reales() -> Dependencias:
     from django.conf import settings as s
 
-    return Dependencias(LLMOpenRouter(s.MODELO_PRINCIPAL), LLMOpenRouter(s.MODELO_AUDITOR),
-                        ClienteHerramientasEnProceso(), PublicadorMemoria())
+    principal, auditor = crear_llms_reales()  # LLM_PROVIDER: claude-cli u openrouter
+    return Dependencias(principal, auditor, ClienteHerramientasEnProceso(), PublicadorMemoria())
 
 
 def _sin_fallos_de_modelo(expediente, estado: dict) -> None:
@@ -493,8 +499,8 @@ def test_llm_openrouter_convierte_timeout_a_milisegundos(settings):
     assert llm.chat.max_tokens == settings.LLM_MAX_TOKENS  # sin límite, OpenRouter reserva 65 536 tokens
 
 
-@pytest.mark.openrouter
-@requiere_openrouter
+@pytest.mark.llm_real
+@requiere_llm
 def test_real_especificacion_sin_marcas(expediente_oficio):
     estado = ejecutar_grafo_especificacion(expediente_oficio, deps_reales()).estado
     _sin_fallos_de_modelo(expediente_oficio, estado)
@@ -505,8 +511,8 @@ def test_real_especificacion_sin_marcas(expediente_oficio):
     assert BitacoraGobernanza.verificar_integridad_expediente(expediente_oficio.pk)
 
 
-@pytest.mark.openrouter
-@requiere_openrouter
+@pytest.mark.llm_real
+@requiere_llm
 def test_real_producto_superior_si_cumple(semilla):
     oferta = _oferta(_expediente_aprobado("EXP-2026-F3-R02"), OFERTA_SUPERIOR)
     estado = ejecutar_grafo_dictamen(oferta, deps_reales()).estado
@@ -516,8 +522,8 @@ def test_real_producto_superior_si_cumple(semilla):
     assert {i["calificacion_item"] for i in oferta.matriz_evaluacion_json} == {"SUPERA_VALIDO"}
 
 
-@pytest.mark.openrouter
-@requiere_openrouter
+@pytest.mark.llm_real
+@requiere_llm
 def test_real_oferta_incompleta_escala(semilla):
     oferta = _oferta(_expediente_aprobado("EXP-2026-F3-R03"), OFERTA_INCOMPLETA)
     estado = ejecutar_grafo_dictamen(oferta, deps_reales()).estado

@@ -1,0 +1,4 @@
+# Puente local Claude Code → API OpenAI (scripts/claude_cli_proxy.py). Se ejecuta en el host (WSL),
+# no en los contenedores, porque necesita la sesión autenticada de `claude`.
+fastapi>=0.115,<1.0
+uvicorn>=0.32,<1.0

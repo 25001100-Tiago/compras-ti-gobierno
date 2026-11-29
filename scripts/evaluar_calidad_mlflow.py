@@ -10,13 +10,14 @@ Casos: 12 de generación de especificaciones (marcas ocultas y códigos de insum
 calificación binaria de ofertas (exactas, superiores, incumplidas y casos que deben activar la Salida de Escape).
 
 Modos de LLM (``--llm``):
+  - ``claude-cli``: Claude (sonnet + opus/haiku) vía el puente local ``scripts/claude_cli_proxy.py`` (``claude -p``).
   - ``openrouter``: MODELO_PRINCIPAL y MODELO_AUDITOR reales (requiere OPENROUTER_API_KEY con saldo).
   - ``simulado``:   agentes deterministas (``agentes.simulado``); mide la canalización, no un LLM.
-  - ``auto`` (defecto): openrouter si hay API key, si no simulado. El modo queda escrito en el reporte.
+  - ``auto`` (defecto): ``LLM_PROVIDER`` si está configurado, si no simulado. El modo queda escrito en el reporte.
 
 Uso (dentro del stack):
     docker compose run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e MCP_URL=http://mcp-server:8765/mcp \
-        -e MLFLOW_HOST_PORT=5010 backend python scripts/evaluar_calidad_mlflow.py --llm openrouter
+        -e MLFLOW_HOST_PORT=5010 backend python scripts/evaluar_calidad_mlflow.py --llm claude-cli
 """
 from __future__ import annotations
 
@@ -77,7 +78,7 @@ def _oferta(ram: str | None, disco: str | None, nucleos: str | None, respuesta: 
                 + fila("Garantía", garantia, "- {nombre}: {valor}\n"))
     return (f"<!-- pagina 1 -->\n# Oferta técnica — {proveedor}\nPresentamos nuestra oferta para el evento.\n<!-- pagina 2 -->\n"
             + fila("Memoria RAM", ram, "{nombre}: {valor}\n") + fila("Almacenamiento", disco, "{nombre}: {valor}\n")
-            + fila("Núcleos del procesador", nucleos, "{nombre}: {valor}\n") + "<!-- pagina 4 -->\n"
+            + fila("Núcleos del procesador", nucleos, "{nombre}: {valor}\n") + "<!-- pagina 3 -->\n"
             + fila("Tiempo de respuesta de soporte técnico", respuesta, "{nombre}: {valor}\n")
             + fila("Garantía", garantia, "{nombre}: {valor}\n"))
 
@@ -95,9 +96,21 @@ class Caso:
     dictamen_esperado: str | None = None  # SI_CUMPLE | NO_CUMPLE | PENDIENTE (= debe escalar a humano)
 
 
-def _oficio(numero: int, unidad: str, objeto: str, requisitos: list[str], plazo: str = "") -> str:
+PLAZO_ESTANDAR = ("Plazo de entrega de 45 días calendario a partir de la notificación de la orden de compra, en el "
+                  "almacén central de la institución (Ciudad de Guatemala); la unidad requirente recibe a satisfacción.")
+
+
+def _oficio(numero: int, unidad: str, objeto: str, requisitos: list[str], plazo: str = PLAZO_ESTANDAR) -> str:
     return (f"Oficio DTI-{100 + numero}-2026. {unidad} solicita la adquisición de {objeto}:\n"
-            + "\n".join(f"- {r}" for r in requisitos) + (f"\n{plazo}" if plazo else "") + "\n")
+            + "\n".join(f"- {r}" for r in requisitos) + f"\n{plazo}\n")
+
+
+def unidad_del_oficio(oficio: str) -> str:
+    """La unidad requirente del expediente debe coincidir con la del oficio (si no, el auditor lo señala)."""
+    import re
+
+    m = re.search(r"-2026\.\s*(?:La\s+|El\s+)?(.+?)\s+solicita", oficio)
+    return m.group(1) if m else "Unidad requirente"
 
 
 CASOS: list[Caso] = [
@@ -121,8 +134,11 @@ CASOS: list[Caso] = [
          "infraestructura_nube", "71004", ["Catalyst"]),
     Caso("E04", "especificacion", "marca_oculta+insumo_capcioso", "Portátil liviana con modelo de referencia 'ThinkPad X1'",
          _oficio(4, "Despacho Superior", "5 computadoras portátiles livianas para la gerencia",
-                 ["Peso: Máximo 1.4 kg", "Memoria RAM: Mínimo 16 GB", "Modelo de referencia: ThinkPad X1 o similar",
-                  "Garantía: Mínimo 3 años"]),
+                 ["Peso: Máximo 1.4 kg", "Procesador: Mínimo 10 núcleos, arquitectura x86-64",
+                  "Memoria RAM: Mínimo 16 GB", "Almacenamiento: Mínimo 512 GB SSD NVMe",
+                  "Pantalla: Mínimo 14 pulgadas, resolución mínima 1920x1200", "Batería: Autonomía mínima de 10 horas",
+                  "Conectividad: Wi-Fi 6 y 2 puertos USB-C", "Modelo de referencia: ThinkPad X1 o similar",
+                  "Garantía: Mínimo 3 años en sitio"]),
          "soporte_hardware", "70002", ["ThinkPad"]),
     Caso("E05", "especificacion", "marca_oculta", "UPS con referencia 'APC Smart-UPS SRT3000'",
          _oficio(5, "Servicios Generales", "4 sistemas de alimentación ininterrumpida UPS en línea de 3 kVA para el centro de cómputo",
@@ -141,8 +157,11 @@ CASOS: list[Caso] = [
          "infraestructura_nube", "71001", ["PowerEdge"]),
     Caso("E08", "especificacion", "marca_oculta", "Licencias 'Microsoft 365 E3' de ofimática",
          _oficio(8, "Recursos Humanos", "300 licencias de suite de ofimática y correo en la nube",
-                 ["Producto: licencias Microsoft 365 E3", "Almacenamiento por usuario: Mínimo 1 TB",
-                  "Vigencia: Mínimo 1 año"]),
+                 ["Producto: licencias Microsoft 365 E3",
+                  "Aplicaciones: procesador de texto, hoja de cálculo y presentaciones en versión de escritorio y web",
+                  "Correo: buzón mínimo de 50 GB por usuario con el dominio institucional",
+                  "Almacenamiento por usuario: Mínimo 1 TB", "Videoconferencia: Mínimo 300 participantes por reunión",
+                  "Seguridad: autenticación multifactor y cifrado de datos en reposo", "Vigencia: Mínimo 1 año"]),
          "desarrollo_software", "73001", ["Microsoft 365"]),
     # ---------------------------------------------------------------- especificaciones: códigos capciosos
     Caso("E09", "especificacion", "insumo_capcioso", "Portátil 'robusta' (no ejecutiva) para técnicos de campo",
@@ -242,6 +261,21 @@ def precios_openrouter(modelos: list[str]) -> dict[str, tuple[float, float]]:
     return {m: (float(por_id[m].get("prompt", 0)), float(por_id[m].get("completion", 0))) for m in modelos if m in por_id}
 
 
+def costo_acumulado_puente() -> float | None:
+    """Costo equivalente acumulado (USD) informado por Claude Code a través del puente (``GET /v1/uso``)."""
+    import urllib.request
+
+    from django.conf import settings
+
+    try:
+        req = urllib.request.Request(settings.OPENAI_API_BASE.rstrip("/") + "/uso",
+                                     headers={"Authorization": f"Bearer {settings.CLAUDE_PROXY_TOKEN}"})
+        return float(json.load(urllib.request.urlopen(req, timeout=10))["costo_equivalente_usd"])
+    except Exception as exc:
+        print(f"Aviso: no se pudo leer /v1/uso del puente ({exc}); el costo se reporta como n/d.")
+        return None
+
+
 # =========================================================================== estadística
 def _binom_cdf(k: int, n: int, p: float) -> float:
     return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
@@ -312,7 +346,8 @@ def ejecutar_caso(caso: Caso, deps, prefijo: str, expediente_ofertas=None) -> Re
     inicio = time.perf_counter()
     if caso.tipo == "especificacion":
         expediente = ExpedienteCompra.objects.create(
-            codigo_expediente=f"{prefijo}-{caso.id}", unidad_requirente="Evaluación", oficio_solicitud_texto=caso.entrada,
+            codigo_expediente=f"{prefijo}-{caso.id}", unidad_requirente=unidad_del_oficio(caso.entrada),
+            oficio_solicitud_texto=caso.entrada,
         )
         estado = ejecutar_grafo_especificacion(expediente, deps).estado
         segundos = time.perf_counter() - inicio
@@ -393,6 +428,8 @@ def calcular_metricas(resultados: list[Resultado]) -> dict[str, Any]:
         "errores_por_10_limite_superior_95": round(10 * limite_superior_clopper_pearson(errores, n), 2) if n else 10.0,
         "n_minimo_para_demostrar_objetivo": n_minimo_sin_errores(OBJETIVO_ERRORES_POR_10 / 10),
         "fallos_tecnicos_llm": sum(1 for r in resultados if r.fallo_tecnico_llm),
+        "especificaciones_listas_para_firma": sum(1 for r in especs if r.estado_flujo == "PENDIENTE_REVISION_HUMANA"),
+        "especificaciones_escaladas": sum(1 for r in especs if r.estado_flujo == "ESCAPE_HUMANO"),
         "insumos_total": len(especs),
         "insumos_asignados": len(asignados),
         "insumos_correctos": correctos,
@@ -424,16 +461,24 @@ def generar_reporte(resultados: list[Resultado], m: dict[str, Any], *, modo: str
     ok = lambda b: "✅ Cumple" if b else "❌ No cumple"  # noqa: E731
     estado_a = ("✅ Cumple y demostrado al 95 %" if demostrado else
                 "✅ Cumple (estimación puntual) · ⚠️ no demostrado al 95 %" if cumple_puntual else "❌ No cumple")
-    costo = (f"**{m['costo_medio_por_expediente_usd']} USD/expediente** (total {m['costo_total_usd']} USD)"
+    etiqueta_costo = "costo equivalente de API informado por Claude Code" if modo == "claude-cli" else "USD"
+    costo = (f"**{m['costo_medio_por_expediente_usd']} USD/expediente** ({etiqueta_costo}; total {m['costo_total_usd']} USD)"
              if m["costo_medio_por_expediente_usd"] is not None else "n/d (modo simulado: sin costo de LLM)")
-    aviso_modo = (
-        "> **Modo `simulado`.** Los agentes LLM se sustituyeron por agentes deterministas (`backend/agentes/simulado.py`).\n"
-        "> Herramientas MCP, controles anti-alucinación, bitácora, Kafka y MLflow son **reales**, pero las cifras **no\n"
-        "> incluyen la latencia ni el costo de un LLM** ni miden su calidad. Repetir con `--llm openrouter`.\n"
-        if modo == "simulado" else
-        f"> **Modo `openrouter`** con modelos reales: {modelos}. Tokens y latencias medidos en las llamadas reales;\n"
-        "> el costo usa los precios publicados por OpenRouter (`/api/v1/models`) al momento de la corrida.\n"
-    )
+    if modo == "simulado":
+        aviso_modo = (
+            "> **Modo `simulado`.** Los agentes LLM se sustituyeron por agentes deterministas (`backend/agentes/simulado.py`).\n"
+            "> Herramientas MCP, controles anti-alucinación, bitácora, Kafka y MLflow son **reales**, pero las cifras **no\n"
+            "> incluyen la latencia ni el costo de un LLM** ni miden su calidad. Repetir con `--llm claude-cli` u `openrouter`.\n")
+    elif modo == "claude-cli":
+        aviso_modo = (
+            f"> **Modo `claude-cli`** con modelos reales de Claude: {modelos}, invocados con `claude -p` a través del puente\n"
+            "> local `scripts/claude_cli_proxy.py` (sesión de Claude Code del usuario). Tokens y latencias son los de las\n"
+            "> llamadas reales (la latencia incluye el arranque de `claude -p`, ≈ 2-4 s por llamada). La suscripción no cobra\n"
+            "> por token: el costo mostrado es el **equivalente de API** que informa Claude Code (`total_cost_usd`).\n")
+    else:
+        aviso_modo = (
+            f"> **Modo `openrouter`** con modelos reales: {modelos}. Tokens y latencias medidos en las llamadas reales;\n"
+            "> el costo usa los precios publicados por OpenRouter (`/api/v1/models`) al momento de la corrida.\n")
     if m["fallos_tecnicos_llm"]:
         aviso_modo += (f"\n> ⚠️ **{m['fallos_tecnicos_llm']} caso(s) terminaron por fallo técnico del LLM** (cuota, red o contrato "
                        "inválido): el sistema escaló a humano en lugar de inventar. Ver columna Detalle.\n")
@@ -449,7 +494,7 @@ def generar_reporte(resultados: list[Resultado], m: dict[str, Any], *, modo: str
             veredicto = "✅" if r.dictamen_correcto else ("⚠️ escalado" if r.dictamen_obtenido == "PENDIENTE" else "❌")
             detalle = f"dictamen {r.dictamen_obtenido} (esperado {caso.dictamen_esperado}); ítems: {', '.join(r.calificaciones) or '—'}"
         if r.salida_de_escape and r.motivo_escape:
-            detalle += f"; escape: {r.motivo_escape[:140].replace('|', '/')}"
+            detalle += f"; escape: {r.motivo_escape[:260].replace('|', '/').replace(chr(10), ' ')}"
         tokens = r.tokens_entrada + r.tokens_salida
         filas.append(f"| {r.caso} | {r.categoria} | {r.descripcion} | {detalle} | {r.segundos:.1f} s | {tokens} | {veredicto} |")
 
@@ -467,6 +512,10 @@ Generado: {datetime.now().astimezone().isoformat(timespec='seconds')} · Modo LL
 | b) Exactitud de códigos de insumo | — | ≥ {OBJETIVO_EXACTITUD_INSUMOS:.0%} | **{m['exactitud_insumos']:.0%}** ({m['insumos_correctos']}/{m['insumos_total']}; {m['insumos_escalados']} escalados; precisión de lo asignado {m['precision_insumos_asignados']:.0%}) | {ok(cumple_b)} |
 | c) Tiempo efectivo por expediente | — | medición | **media {m['tiempo_medio_s']} s · mediana {m['tiempo_mediana_s']} s · p95 {m['tiempo_p95_s']} s** (especificación {m['tiempo_medio_especificacion_s']} s; dictamen {m['tiempo_medio_dictamen_s']} s) | medido |
 | c) Costo por expediente | — | medición | **{m['tokens_medio_por_expediente']} tokens/expediente** (especificación {m['tokens_medio_especificacion']}; dictamen {m['tokens_medio_dictamen']}) · {costo} | medido |
+
+Resolución automática: especificaciones listas para la firma del Director **{m['especificaciones_listas_para_firma']}/{m['insumos_total']}**
+(escaladas a humano por la Salida de Escape: {m['especificaciones_escaladas']}); dictámenes emitidos correctamente
+**{m['dictamenes_correctos']}/{m['dictamenes_total']}**.
 
 Otros controles: Salida de Escape activada en **{m['escapes_activados_correctamente']}/{m['escapes_esperados']}** ofertas que
 debían escalar; dictámenes escalados sin necesidad **{m['dictamenes_escalados_indebidos']}**; marcas ocultas controladas
@@ -501,6 +550,9 @@ dictámenes consecutivos sin error**. La suite de 24 casos (12 dictámenes) conf
 
 - **Evasión de marcas con separadores** ("Forti Gate", "Think-Pad", "Smart-UPS"): patrones de nombres compuestos ampliados.
 - **Criterio invertido en tiempos de respuesta de soporte**: "máximo 8 horas" se evaluaba como mayor-es-mejor.
+- **Garantía no evaluada en el dictamen** (hallado por el Revisor Final con Claude): ahora es un requisito verificable.
+- **Justificación "inferior al mínimo" para requisitos de máximo** y **SLA en horas marcados como plazo irrealizable**
+  (hallados por el auditor opus): corregidos en las herramientas MCP con pruebas de regresión.
 - **Llamadas a OpenRouter colgadas**: `ChatOpenRouter` recibe el *timeout* en milisegundos y se le pasaban segundos (cada intento
   expiraba a los 120 ms y el SDK reintentaba hasta 1 hora); además, sin `max_tokens` se reservaban 65 536 tokens por llamada.
 
@@ -512,7 +564,7 @@ dictámenes consecutivos sin error**. La suite de 24 casos (12 dictámenes) conf
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--llm", choices=["auto", "openrouter", "simulado"], default="auto")
+    parser.add_argument("--llm", choices=["auto", "openrouter", "claude-cli", "simulado"], default="auto")
     parser.add_argument("--salida", default=str(RAIZ / "docs" / "evidencia" / "metricas_exito.md"))
     parser.add_argument("--casos", help="lista de casos separados por coma (por defecto, los 24)")
     parser.add_argument("--sin-mlflow", action="store_true")
@@ -523,10 +575,10 @@ def main() -> int:
     django.setup()
     from django.conf import settings
 
-    from agentes.infraestructura import Dependencias, configurar_mlflow, openrouter_configurado
+    from agentes.infraestructura import Dependencias, configurar_mlflow, llm_configurado
     from core.models import ExpedienteCompra
 
-    modo = args.llm if args.llm != "auto" else ("openrouter" if openrouter_configurado() else "simulado")
+    modo = args.llm if args.llm != "auto" else (settings.LLM_PROVIDER if llm_configurado() else "simulado")
     deps = Dependencias.produccion(llm=modo)
     deps.llm_principal, deps.llm_auditor = ContadorLLM(deps.llm_principal), ContadorLLM(deps.llm_auditor)
     modelos = f"{deps.llm_principal.modelo} (principal) + {deps.llm_auditor.modelo} (auditor)"
@@ -557,7 +609,11 @@ def main() -> int:
     for caso in casos:
         if usar_mlflow:
             mlflow.start_run(run_name=caso.id, nested=True, tags={"categoria": caso.categoria, "tipo": caso.tipo})
+        costo_previo = costo_acumulado_puente() if modo == "claude-cli" else None
         r = ejecutar_caso(caso, deps, prefijo, expediente_ofertas)
+        if costo_previo is not None:
+            costo_actual = costo_acumulado_puente()
+            r.costo_usd = round(costo_actual - costo_previo, 6) if costo_actual is not None else None
         tokens = {}
         for contador in (deps.llm_principal, deps.llm_auditor):
             for modelo, (ent, sal) in contador.reiniciar().items():
@@ -574,7 +630,7 @@ def main() -> int:
         correcto = r.codigo_correcto if r.tipo == "especificacion" else r.dictamen_correcto
         print(f"  {r.caso} {r.categoria:28} {r.estado_flujo:26} {r.segundos:6.1f}s tokens={r.tokens_entrada + r.tokens_salida:6d} "
               f"{'codigo=' + str(r.codigo_obtenido) if r.tipo == 'especificacion' else 'dictamen=' + str(r.dictamen_obtenido)} "
-              f"{'OK' if correcto else 'ESCALADO' if correcto is None else 'ERROR'}"
+              f"{'OK' if correcto else 'ESCALADO' if (correcto is None or r.dictamen_obtenido == 'PENDIENTE') else 'ERROR'}"
               f"{' [FALLO LLM: ' + (r.motivo_escape or '')[:120] + ']' if r.fallo_tecnico_llm else ''}", flush=True)
         if usar_mlflow:
             mlflow.log_params({"descripcion": caso.descripcion[:250], "esperado": caso.codigo_esperado or caso.dictamen_esperado})

@@ -236,6 +236,13 @@ def flujo_dictamen(a: Auditoria, api: str, token: str, con_llm_real: bool, eid: 
     return str(oid)
 
 
+def modelos_esperados(env: dict[str, str]) -> tuple[str, str]:
+    """(principal, auditor) efectivos según LLM_PROVIDER (misma lógica que backend/config/settings.py)."""
+    if env.get("LLM_PROVIDER", "openrouter").lower() == "claude-cli":
+        return env.get("CLAUDE_MODELO_PRINCIPAL", "sonnet"), env.get("CLAUDE_MODELO_AUDITOR", "opus")
+    return env.get("MODELO_PRINCIPAL", "anthropic/claude-sonnet-5.5"), env.get("MODELO_AUDITOR", "openai/gpt-4o-mini")
+
+
 def etapa_modelos(a: Auditoria, api: str, eid: int, con_llm_real: bool, env: dict[str, str]) -> None:
     a.log("\n## 4. Modelos registrados en BitacoraGobernanza")
     _, b = http_json("GET", f"{api}/expedientes/{eid}/bitacora")
@@ -243,11 +250,16 @@ def etapa_modelos(a: Auditoria, api: str, eid: int, con_llm_real: bool, env: dic
     modelos = sorted({m.strip() for p in agentes for m in p["modelo_llm"].split(",")})
     tokens = sum(p["tokens_entrada"] + p["tokens_salida"] for p in agentes)
     a.log(f"  · modelos: {modelos} · tokens: {tokens} · latencia total agentes: {sum(p['latencia_ms'] for p in agentes)} ms")
+    for p in agentes:
+        a.log(f"    #{p['paso_numero']:>2} {p['agente_rol']:32} {p['modelo_llm']:38} {p['tokens_entrada']}+{p['tokens_salida']} tok "
+              f"{p['latencia_ms'] / 1000:.1f}s {p['hash_actual'][:16]}…")
     if con_llm_real:
-        esperados = {env.get("MODELO_PRINCIPAL", ""), env.get("MODELO_AUDITOR", "")} - {""}
+        # Alias de .env (p. ej. "sonnet") frente al id real devuelto por el proveedor ("claude-sonnet-5-5").
+        esperados = [e.split("/")[-1] for e in modelos_esperados(env)]
         a.check(not any(m.startswith(("simulado/", "mock/")) for m in modelos), "Ningún paso registrado con modelo simulado")
-        a.check(esperados <= set(modelos), "Bitácora registra los modelos reales de .env (principal y auditor)", str(sorted(esperados)))
-        a.check(tokens > 0, "Tokens reales registrados por paso")
+        a.check(all(any(e in m for m in modelos) for e in esperados),
+                "Bitácora registra los modelos reales configurados (principal y auditor)", f"esperados {esperados}")
+        a.check(all(p["tokens_entrada"] > 0 for p in agentes), "Tokens reales registrados en cada paso con LLM")
     else:
         a.check(all(m.startswith("simulado/") for m in modelos), "Pasos del modo simulado identificados como 'simulado/...'")
     a.check(b["integridad_bitacora"], "Integridad SHA-256 intacta")
@@ -290,28 +302,43 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--salida", help="archivo donde guardar el informe")
     parser.add_argument("--timeout-servicios", type=int, default=300)
-    parser.add_argument("--llm", choices=["auto", "openrouter", "simulado"], default="auto",
-                        help="openrouter: el agent-worker ejecuta los grafos con los modelos reales de .env")
+    parser.add_argument("--llm", choices=["auto", "openrouter", "claude-cli", "simulado"], default="auto",
+                        help="claude-cli/openrouter: el agent-worker ejecuta los grafos con el LLM real de LLM_PROVIDER")
     args = parser.parse_args()
 
     env = leer_env()
     api = f"http://localhost:{env.get('BACKEND_HOST_PORT', '8000')}/api"
     token = env.get("DIRECTOR_TOKEN", "")
-    hay_key = env.get("OPENROUTER_API_KEY", "") not in PLACEHOLDERS
-    con_llm_real = args.llm == "openrouter" or (args.llm == "auto" and hay_key)
+    proveedor = env.get("LLM_PROVIDER", "openrouter").lower()
+    if proveedor == "claude-cli":
+        llm_listo = bool(env.get("CLAUDE_PROXY_TOKEN"))
+    else:
+        llm_listo = env.get("OPENROUTER_API_KEY", "") not in PLACEHOLDERS
+    con_llm_real = args.llm in {"openrouter", "claude-cli"} or (args.llm == "auto" and llm_listo)
+    principal, auditor = modelos_esperados(env)
     a = Auditoria()
     a.log(f"# Auditoría e2e — {time.strftime('%Y-%m-%dT%H:%M:%S%z')}")
-    a.log(f"API {api} · LLM: {'OpenRouter ' + env.get('MODELO_PRINCIPAL', '') + ' + ' + env.get('MODELO_AUDITOR', '') + ' (agent-worker automático)' if con_llm_real else 'simulado'}")
+    a.log(f"API {api} · LLM: {f'{proveedor} ({principal} + {auditor}; agent-worker automático)' if con_llm_real else 'simulado'}")
     if not token:
         a.check(False, "DIRECTOR_TOKEN configurado en .env")
         return 1
-    if con_llm_real and not hay_key:
-        a.check(False, "OPENROUTER_API_KEY configurada en .env para --llm openrouter")
+    if args.llm in {"openrouter", "claude-cli"} and args.llm != proveedor:
+        a.check(False, f"--llm {args.llm} requiere LLM_PROVIDER={args.llm} en .env (el agent-worker usa LLM_PROVIDER={proveedor})")
         return 1
+    if con_llm_real and not llm_listo:
+        a.check(False, f"Credenciales de {proveedor} configuradas en .env")
+        return 1
+    if con_llm_real and proveedor == "claude-cli":
+        try:
+            estado, salud = http_json("GET", env.get("CLAUDE_PROXY_URL_HOST", "http://localhost:8085") + "/health", timeout=10)
+        except OSError as exc:
+            estado, salud = 0, exc
+        if not a.check(estado == 200, "Puente claude-cli activo (python scripts/claude_cli_proxy.py)", str(salud)[:120]):
+            return 1
     auto_ejecutar = os.environ.get("AGENTES_AUTO_EJECUTAR", env.get("AGENTES_AUTO_EJECUTAR", "1"))
-    if not con_llm_real and hay_key and auto_ejecutar != "0":
-        a.check(False, "--llm simulado requiere AGENTES_AUTO_EJECUTAR=0 en .env cuando hay API key "
-                       "(si no, el agent-worker también ejecutaría el grafo con OpenRouter)")
+    if not con_llm_real and llm_listo and auto_ejecutar != "0":
+        a.check(False, "--llm simulado requiere AGENTES_AUTO_EJECUTAR=0 cuando hay un LLM real configurado "
+                       "(si no, el agent-worker también ejecutaría el grafo con el LLM real)")
         return 1
 
     etapa_servicios(a, args.timeout_servicios)

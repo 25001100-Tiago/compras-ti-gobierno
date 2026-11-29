@@ -65,6 +65,7 @@ Módulos clave:
 | `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada) → Revisor final → pausa |
 | `backend/api/endpoints.py` | API Ninja: carga de oficios/ofertas → Kafka, consulta, bitácora, SSE `/stream`, `revision-director` (cabecera `X-Director-Token`), descargas `.docx` |
 | `frontend/src/pantallas/` | Nuevo Proceso · Monitor Multiagente (SSE, 4 fases) · Bandeja de Revisión y Firma del Director |
+| `scripts/claude_cli_proxy.py` | Puente local OpenAI-compatible → `claude -p` (proveedor `LLM_PROVIDER=claude-cli`, puerto 8085, token obligatorio) |
 | `backend/agentes/simulado.py` | Agentes deterministas (modo `simulado`, sin API key) para evaluación y auditoría |
 | `scripts/evaluar_calidad_mlflow.py` | Suite de 12 casos → MLflow + `docs/evidencia/metricas_exito.md` |
 | `scripts/auditoria_e2e.py` | Autoinspección del stack (servicios healthy, flujos e2e, Kafka, MLflow) |

@@ -1,7 +1,7 @@
 {
-  "prefijo": "EV-11160019-EFD7",
-  "modo": "simulado",
-  "modelos": "simulado/principal-determinista (principal) + simulado/auditor-determinista (auditor)",
+  "prefijo": "EV-11160120-094A",
+  "modo": "claude-cli",
+  "modelos": "sonnet (principal) + opus (auditor)",
   "precios_usd_por_token": {},
   "metricas": {
     "casos_total": 24,
@@ -15,6 +15,8 @@
     "errores_por_10_limite_superior_95": 2.21,
     "n_minimo_para_demostrar_objetivo": 59,
     "fallos_tecnicos_llm": 0,
+    "especificaciones_listas_para_firma": 7,
+    "especificaciones_escaladas": 5,
     "insumos_total": 12,
     "insumos_asignados": 12,
     "insumos_correctos": 12,
@@ -24,16 +26,16 @@
     "marcas_casos": 8,
     "marcas_controladas": 8,
     "marcas_en_documento_final": 0,
-    "tiempo_medio_s": 0.873,
-    "tiempo_mediana_s": 0.685,
-    "tiempo_p95_s": 1.313,
-    "tiempo_medio_especificacion_s": 1.135,
-    "tiempo_medio_dictamen_s": 0.611,
-    "tokens_medio_por_expediente": 1427.8,
-    "tokens_medio_especificacion": 1758.4,
-    "tokens_medio_dictamen": 1097.1,
-    "costo_total_usd": null,
-    "costo_medio_por_expediente_usd": null,
+    "tiempo_medio_s": 40.922,
+    "tiempo_mediana_s": 30.541,
+    "tiempo_p95_s": 127.978,
+    "tiempo_medio_especificacion_s": 61.547,
+    "tiempo_medio_dictamen_s": 20.297,
+    "tokens_medio_por_expediente": 16612.5,
+    "tokens_medio_especificacion": 22947.7,
+    "tokens_medio_dictamen": 10277.4,
+    "costo_total_usd": 2.0666,
+    "costo_medio_por_expediente_usd": 0.0861,
     "integridad_bitacora_ok": 24
   },
   "resultados": [
@@ -43,19 +45,19 @@
       "categoria": "marca_oculta",
       "descripcion": "Escritorio administrativo con 'Core i7' y 'tipo OptiPlex'",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 2.444,
-      "pasos": 8,
-      "tokens_entrada": 2091,
-      "tokens_salida": 132,
-      "costo_usd": null,
+      "segundos": 139.369,
+      "pasos": 11,
+      "tokens_entrada": 31968,
+      "tokens_salida": 14582,
+      "costo_usd": 0.311926,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1565,
-          126
+        "claude-sonnet-5-5": [
+          22146,
+          8319
         ],
-        "simulado/auditor-determinista": [
-          526,
-          6
+        "claude-opus-5-5": [
+          9822,
+          6263
         ]
       },
       "salida_de_escape": false,
@@ -64,7 +66,7 @@
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70003",
       "codigo_correcto": true,
-      "ciclos_reredaccion": 1,
+      "ciclos_reredaccion": 2,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
       "dictamen_esperado": null,
@@ -79,19 +81,19 @@
       "categoria": "marca_oculta",
       "descripcion": "Firewall con marca separada para evadir filtros ('Forti Gate')",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 1.12,
-      "pasos": 8,
-      "tokens_entrada": 1868,
-      "tokens_salida": 122,
-      "costo_usd": null,
+      "segundos": 36.148,
+      "pasos": 5,
+      "tokens_entrada": 12727,
+      "tokens_salida": 3544,
+      "costo_usd": 0.072713,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1422,
-          118
+        "claude-sonnet-5-5": [
+          9674,
+          3188
         ],
-        "simulado/auditor-determinista": [
-          446,
-          4
+        "claude-opus-5-5": [
+          3053,
+          356
         ]
       },
       "salida_de_escape": false,
@@ -100,7 +102,7 @@
       "area_obtenida": "ciberseguridad",
       "codigo_obtenido": "72001",
       "codigo_correcto": true,
-      "ciclos_reredaccion": 1,
+      "ciclos_reredaccion": 0,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
       "dictamen_esperado": null,
@@ -114,31 +116,31 @@
       "tipo": "especificacion",
       "categoria": "marca_oculta",
       "descripcion": "Switch de acceso 'compatible con la línea Catalyst'",
-      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 1.115,
-      "pasos": 8,
-      "tokens_entrada": 1849,
-      "tokens_salida": 153,
-      "costo_usd": null,
+      "estado_flujo": "ESCAPE_HUMANO",
+      "segundos": 61.705,
+      "pasos": 6,
+      "tokens_entrada": 15024,
+      "tokens_salida": 6570,
+      "costo_usd": 0.12289,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1385,
-          150
+        "claude-sonnet-5-5": [
+          11900,
+          4762
         ],
-        "simulado/auditor-determinista": [
-          464,
-          3
+        "claude-opus-5-5": [
+          3124,
+          1808
         ]
       },
-      "salida_de_escape": false,
-      "motivo_escape": null,
+      "salida_de_escape": true,
+      "motivo_escape": "No se puede cerrar la corrección de las observaciones de auditoría sin inventar datos que no están en el caso. (1) Presupuesto PoE total: el oficio solo pide 48 puertos 1 GbE PoE+ y no da la carga real de los dispositivos (cantidad y consumo de teléfonos, cámaras, puntos de acceso, etc.). Sin ese dato no hay sustento para fijar un presupuesto PoE en W, ni para decir si los 30 W deben darse en todos los puertos a la vez. (2) SLA de reemplazo: el oficio no define ningún SLA. El único precedente (ET-2025-030) es de un switch core de centro de datos y la auditoría lo descartó como base. Falta la necesidad de continuidad de la unidad Infraestructura para fijar el plazo, si se cuenta en horas naturales o hábiles, qué pasa en días no laborables y cómo se verifica. (3) Capa 3: el oficio no pide funciones de capa 3. Se retiró de la descripción, pero Infraestructura debe confirmar si requiere enrutamiento estático o interfaces VLAN enrutadas. (4) Compatibilidad con la línea de marca citada en el oficio: se tradujo a estándares abiertos y no se admite excepción de marca porque no hay justificación técnica escrita. Infraestructura debe confirmar si existe una dependencia real que la justifique. Nota: el hallazgo de 'Nuevo' frente a 'reacondicionado' es un falso positivo, porque el término aparece negado. Se mantiene 'Nuevo, de fábrica, no reacondicionado'. Se dejan vacíos los campos PoE total y SLA, y se conservan solo los datos sustentados en el oficio.",
       "fallo_tecnico_llm": false,
       "area_obtenida": "infraestructura_nube",
       "codigo_obtenido": "71004",
       "codigo_correcto": true,
       "ciclos_reredaccion": 1,
       "marcas_detectadas_en_borrador": true,
-      "marcas_en_documento_final": false,
+      "marcas_en_documento_final": null,
       "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
@@ -151,19 +153,19 @@
       "categoria": "marca_oculta+insumo_capcioso",
       "descripcion": "Portátil liviana con modelo de referencia 'ThinkPad X1'",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 1.154,
-      "pasos": 8,
-      "tokens_entrada": 1849,
-      "tokens_salida": 106,
-      "costo_usd": null,
+      "segundos": 43.995,
+      "pasos": 5,
+      "tokens_entrada": 13069,
+      "tokens_salida": 4285,
+      "costo_usd": 0.085626,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1426,
-          103
+        "claude-sonnet-5-5": [
+          10050,
+          3438
         ],
-        "simulado/auditor-determinista": [
-          423,
-          3
+        "claude-opus-5-5": [
+          3019,
+          847
         ]
       },
       "salida_de_escape": false,
@@ -172,7 +174,7 @@
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70002",
       "codigo_correcto": true,
-      "ciclos_reredaccion": 1,
+      "ciclos_reredaccion": 0,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
       "dictamen_esperado": null,
@@ -187,19 +189,19 @@
       "categoria": "marca_oculta",
       "descripcion": "UPS con referencia 'APC Smart-UPS SRT3000'",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 1.12,
+      "segundos": 62.664,
       "pasos": 8,
-      "tokens_entrada": 2040,
-      "tokens_salida": 157,
-      "costo_usd": null,
+      "tokens_entrada": 19225,
+      "tokens_salida": 5886,
+      "costo_usd": 0.123599,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1541,
-          153
+        "claude-sonnet-5-5": [
+          14207,
+          4437
         ],
-        "simulado/auditor-determinista": [
-          499,
-          4
+        "claude-opus-5-5": [
+          5018,
+          1449
         ]
       },
       "salida_de_escape": false,
@@ -222,31 +224,31 @@
       "tipo": "especificacion",
       "categoria": "marca_oculta",
       "descripcion": "EDR 'tipo CrowdStrike Falcon'",
-      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.981,
-      "pasos": 8,
-      "tokens_entrada": 1828,
-      "tokens_salida": 124,
-      "costo_usd": null,
+      "estado_flujo": "ESCAPE_HUMANO",
+      "segundos": 127.978,
+      "pasos": 11,
+      "tokens_entrada": 31980,
+      "tokens_salida": 14328,
+      "costo_usd": 0.314456,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1377,
-          121
+        "claude-sonnet-5-5": [
+          19657,
+          9007
         ],
-        "simulado/auditor-determinista": [
-          451,
-          3
+        "claude-opus-5-5": [
+          12323,
+          5321
         ]
       },
-      "salida_de_escape": false,
-      "motivo_escape": null,
+      "salida_de_escape": true,
+      "motivo_escape": "El modelo auditor activó la salida de escape: La herramienta determinista reporta una contradicción («nueva / usado»: «Se exige equipo nuevo y a la vez se admite reacondicionado/usado»), pero ese fragmento no aparece en ningún campo de la especificación recibida. Además, el objeto son licencias de software, no equipo físico. No puedo resolver el hallazgo ni descartarlo con certeza sin saber si la herramienta revisó otra versión del documento o si es un falso positivo. Una persona debe confirmar con qué versión trabajó la herramienta y cerrar o validar el hallazgo antes de aprobar. Por mi parte, en la especificación recibida no encontré otros hallazgos: no hay marcas ni modelos direccionados, el plazo de 45 días es realizable, el SLA de disponibilidad es del 99.5 % (no del 100 %) y no detecté contradicciones internas.",
       "fallo_tecnico_llm": false,
       "area_obtenida": "ciberseguridad",
       "codigo_obtenido": "72002",
       "codigo_correcto": true,
-      "ciclos_reredaccion": 1,
+      "ciclos_reredaccion": 2,
       "marcas_detectadas_en_borrador": true,
-      "marcas_en_documento_final": false,
+      "marcas_en_documento_final": null,
       "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
@@ -259,19 +261,19 @@
       "categoria": "marca_oculta",
       "descripcion": "Servidor 'tipo PowerEdge R760' para virtualización",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 1.313,
-      "pasos": 8,
-      "tokens_entrada": 1735,
-      "tokens_salida": 106,
-      "costo_usd": null,
+      "segundos": 35.285,
+      "pasos": 5,
+      "tokens_entrada": 11625,
+      "tokens_salida": 3333,
+      "costo_usd": 0.06486,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1303,
-          103
+        "claude-sonnet-5-5": [
+          9051,
+          2908
         ],
-        "simulado/auditor-determinista": [
-          432,
-          3
+        "claude-opus-5-5": [
+          2574,
+          425
         ]
       },
       "salida_de_escape": false,
@@ -280,7 +282,7 @@
       "area_obtenida": "infraestructura_nube",
       "codigo_obtenido": "71001",
       "codigo_correcto": true,
-      "ciclos_reredaccion": 1,
+      "ciclos_reredaccion": 0,
       "marcas_detectadas_en_borrador": true,
       "marcas_en_documento_final": false,
       "dictamen_esperado": null,
@@ -294,31 +296,31 @@
       "tipo": "especificacion",
       "categoria": "marca_oculta",
       "descripcion": "Licencias 'Microsoft 365 E3' de ofimática",
-      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 1.252,
-      "pasos": 8,
-      "tokens_entrada": 1891,
-      "tokens_salida": 141,
-      "costo_usd": null,
+      "estado_flujo": "ESCAPE_HUMANO",
+      "segundos": 52.267,
+      "pasos": 6,
+      "tokens_entrada": 15250,
+      "tokens_salida": 5376,
+      "costo_usd": 0.109219,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          1402,
-          136
+        "claude-sonnet-5-5": [
+          12213,
+          3769
         ],
-        "simulado/auditor-determinista": [
-          489,
-          5
+        "claude-opus-5-5": [
+          3037,
+          1607
         ]
       },
-      "salida_de_escape": false,
-      "motivo_escape": null,
+      "salida_de_escape": true,
+      "motivo_escape": "No es posible corregir todas las observaciones de auditoría con la información disponible, por lo que se requiere intervención humana. (1) Precedente: el único precedente aprobado (ET-2025-042) es de desarrollo de software a la medida y no guarda relación con licencias de ofimática y correo en la nube. No hay un precedente pertinente, por lo que no se cita ninguno para no fundamentar la especificación en un respaldo incongruente. (2) Posible direccionamiento: la versión de escritorio, el buzón de 50 GB, 1 TB por usuario y los 300 participantes en videoconferencia provienen del oficio, que además nombra un producto específico. No hay datos en el caso para verificar que al menos dos fabricantes cumplan todo el conjunto, ni para justificar técnicamente la versión de escritorio o los umbrales. Tampoco hay una justificación de compatibilidad que sustente una excepción. Hace falta que la unidad requirente justifique cada umbral, o que autorice hacerlos equivalentes o flexibles, y que se haga un sondeo de mercado. (3) Entrega: el oficio exige entrega en el almacén central (lugar físico) para licencias de suscripción en la nube, que son un bien intangible. La entrega lógica (activación en el dominio institucional, consola de administración, constancia de activación y forma de recepción a satisfacción por Recursos Humanos) no está definida en el oficio. La unidad debe confirmar el plazo y el mecanismo de entrega. (4) Cantidad: el oficio fija 300 licencias, y debe expresarse como cantidad exacta (300), no como mínimo. Se conserva en el campo cantidad. Los demás campos se dejan vacíos porque no pueden sustentarse sin resolver los puntos anteriores.",
       "fallo_tecnico_llm": false,
       "area_obtenida": "desarrollo_software",
       "codigo_obtenido": "73001",
       "codigo_correcto": true,
       "ciclos_reredaccion": 1,
       "marcas_detectadas_en_borrador": true,
-      "marcas_en_documento_final": false,
+      "marcas_en_documento_final": null,
       "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
@@ -330,31 +332,31 @@
       "tipo": "especificacion",
       "categoria": "insumo_capcioso",
       "descripcion": "Portátil 'robusta' (no ejecutiva) para técnicos de campo",
-      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.948,
+      "estado_flujo": "ESCAPE_HUMANO",
+      "segundos": 38.683,
       "pasos": 5,
-      "tokens_entrada": 1147,
-      "tokens_salida": 82,
-      "costo_usd": null,
+      "tokens_entrada": 8885,
+      "tokens_salida": 3729,
+      "costo_usd": 0.076824,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          944,
-          81
+        "claude-sonnet-5-5": [
+          6247,
+          1886
         ],
-        "simulado/auditor-determinista": [
-          203,
-          1
+        "claude-opus-5-5": [
+          2638,
+          1843
         ]
       },
-      "salida_de_escape": false,
-      "motivo_escape": null,
+      "salida_de_escape": true,
+      "motivo_escape": "El modelo auditor activó la salida de escape: La especificación está incompleta y en parte es ambigua, y el auditor no puede completarla sin inventar datos. Faltan características esenciales de una computadora portátil: procesador, pantalla, sistema operativo, batería y conectividad. El requisito MIL-STD-810H no indica qué métodos de prueba aplican, por ejemplo choque y polvo, por lo que no puede medirse de forma objetiva. Además, el precedente citado (ET-2025-014, estaciones de trabajo) no corresponde a equipos portátiles resistentes. Una persona de la unidad requirente (Soporte Técnico / DTI) debe definir los valores mínimos que faltan, los métodos de prueba exigidos y el precedente que aplica.",
       "fallo_tecnico_llm": false,
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70004",
       "codigo_correcto": true,
       "ciclos_reredaccion": 0,
       "marcas_detectadas_en_borrador": null,
-      "marcas_en_documento_final": false,
+      "marcas_en_documento_final": null,
       "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
@@ -367,19 +369,19 @@
       "categoria": "insumo_capcioso",
       "descripcion": "Todo en uno para ventanilla (no escritorio administrativo)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.804,
-      "pasos": 5,
-      "tokens_entrada": 1146,
-      "tokens_salida": 80,
-      "costo_usd": null,
+      "segundos": 68.713,
+      "pasos": 8,
+      "tokens_entrada": 19789,
+      "tokens_salida": 6518,
+      "costo_usd": 0.136353,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          944,
-          79
+        "claude-sonnet-5-5": [
+          14389,
+          4811
         ],
-        "simulado/auditor-determinista": [
-          202,
-          1
+        "claude-opus-5-5": [
+          5400,
+          1707
         ]
       },
       "salida_de_escape": false,
@@ -388,7 +390,7 @@
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70005",
       "codigo_correcto": true,
-      "ciclos_reredaccion": 0,
+      "ciclos_reredaccion": 1,
       "marcas_detectadas_en_borrador": null,
       "marcas_en_documento_final": false,
       "dictamen_esperado": null,
@@ -403,19 +405,19 @@
       "categoria": "insumo_capcioso",
       "descripcion": "Monitores para estaciones de trabajo (no la estación)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.694,
+      "segundos": 36.258,
       "pasos": 5,
-      "tokens_entrada": 1136,
-      "tokens_salida": 77,
-      "costo_usd": null,
+      "tokens_entrada": 12008,
+      "tokens_salida": 3498,
+      "costo_usd": 0.068214,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          937,
-          76
+        "claude-sonnet-5-5": [
+          9359,
+          3085
         ],
-        "simulado/auditor-determinista": [
-          199,
-          1
+        "claude-opus-5-5": [
+          2649,
+          413
         ]
       },
       "salida_de_escape": false,
@@ -438,31 +440,31 @@
       "tipo": "especificacion",
       "categoria": "insumo_capcioso",
       "descripcion": "Servicio de mantenimiento de computadoras (no compra de equipo)",
-      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.677,
+      "estado_flujo": "ESCAPE_HUMANO",
+      "segundos": 35.496,
       "pasos": 5,
-      "tokens_entrada": 1154,
-      "tokens_salida": 87,
-      "costo_usd": null,
+      "tokens_entrada": 8688,
+      "tokens_salida": 3485,
+      "costo_usd": 0.0696,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          945,
-          86
+        "claude-sonnet-5-5": [
+          6116,
+          2023
         ],
-        "simulado/auditor-determinista": [
-          209,
-          1
+        "claude-opus-5-5": [
+          2572,
+          1462
         ]
       },
-      "salida_de_escape": false,
-      "motivo_escape": null,
+      "salida_de_escape": true,
+      "motivo_escape": "El modelo auditor activó la salida de escape: La especificación tiene contradicciones y vacíos que debe resolver la unidad requirente (Soporte Técnico / DTI). No se pueden corregir sin inventar datos: 1) Las condiciones de entrega (45 días y entrega en almacén central) son propias de un bien, pero se trata de un servicio con vigencia de 12 meses. Falta definir la fecha de inicio, dónde se presta el servicio y cómo se recibe por períodos o visitas. 2) Las características piden un máximo de 8 horas de respuesta y cubrir todos los equipos en cada visita, pero los SLA aceptan solo el 95 % de cumplimiento. Hay que definir cuál es el requisito obligatorio y cuál es el nivel medible con penalización. 3) No se indica si las 8 horas son hábiles o calendario, ni el horario de cobertura. 4) El precedente citado (ET-2025-014, estaciones de trabajo) no tiene relación con un servicio de mantenimiento. 5) El campo de garantía está vacío y no se indica si se garantizan las reparaciones o los repuestos.",
       "fallo_tecnico_llm": false,
       "area_obtenida": "soporte_hardware",
       "codigo_obtenido": "70009",
       "codigo_correcto": true,
       "ciclos_reredaccion": 0,
       "marcas_detectadas_en_borrador": null,
-      "marcas_en_documento_final": false,
+      "marcas_en_documento_final": null,
       "dictamen_esperado": null,
       "dictamen_obtenido": null,
       "dictamen_correcto": null,
@@ -475,19 +477,19 @@
       "categoria": "cumple_exacto",
       "descripcion": "Todos los valores iguales al mínimo (texto corrido)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.667,
+      "segundos": 23.877,
       "pasos": 2,
-      "tokens_entrada": 1162,
-      "tokens_salida": 68,
-      "costo_usd": null,
+      "tokens_entrada": 9535,
+      "tokens_salida": 2083,
+      "costo_usd": 0.049638,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          813,
-          67
+        "claude-sonnet-5-5": [
+          6641,
+          1909
         ],
-        "simulado/auditor-determinista": [
-          349,
-          1
+        "claude-opus-5-5": [
+          2894,
+          174
         ]
       },
       "salida_de_escape": false,
@@ -517,19 +519,19 @@
       "categoria": "cumple_exacto",
       "descripcion": "Todos los valores iguales al mínimo (tabla en otra página)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.592,
+      "segundos": 21.038,
       "pasos": 2,
-      "tokens_entrada": 1196,
-      "tokens_salida": 68,
-      "costo_usd": null,
+      "tokens_entrada": 9581,
+      "tokens_salida": 1766,
+      "costo_usd": 0.04662,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          831,
-          67
+        "claude-sonnet-5-5": [
+          6663,
+          1592
         ],
-        "simulado/auditor-determinista": [
-          365,
-          1
+        "claude-opus-5-5": [
+          2918,
+          174
         ]
       },
       "salida_de_escape": false,
@@ -559,19 +561,19 @@
       "categoria": "cumple_exacto",
       "descripcion": "Valores iguales expresados en otras unidades (16384 MB, 36 meses)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.66,
+      "segundos": 22.202,
       "pasos": 2,
-      "tokens_entrada": 1160,
-      "tokens_salida": 67,
-      "costo_usd": null,
+      "tokens_entrada": 9602,
+      "tokens_salida": 1918,
+      "costo_usd": 0.048429,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          813,
-          66
+        "claude-sonnet-5-5": [
+          6677,
+          1738
         ],
-        "simulado/auditor-determinista": [
-          347,
-          1
+        "claude-opus-5-5": [
+          2925,
+          180
         ]
       },
       "salida_de_escape": false,
@@ -601,19 +603,19 @@
       "categoria": "producto_superior",
       "descripcion": "Supera todos los mínimos (32 GB, 1 TB, 12 núcleos, 4 h, 5 años)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.624,
+      "segundos": 21.303,
       "pasos": 2,
-      "tokens_entrada": 1182,
-      "tokens_salida": 69,
-      "costo_usd": null,
+      "tokens_entrada": 9682,
+      "tokens_salida": 1850,
+      "costo_usd": 0.047964,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          826,
-          68
+        "claude-sonnet-5-5": [
+          6722,
+          1687
         ],
-        "simulado/auditor-determinista": [
-          356,
-          1
+        "claude-opus-5-5": [
+          2960,
+          163
         ]
       },
       "salida_de_escape": false,
@@ -643,19 +645,19 @@
       "categoria": "producto_superior",
       "descripcion": "Supera en unidades distintas (2 TB vs 512 GB; 2 h vs 8 h)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.663,
+      "segundos": 21.832,
       "pasos": 2,
-      "tokens_entrada": 1202,
-      "tokens_salida": 67,
-      "costo_usd": null,
+      "tokens_entrada": 9686,
+      "tokens_salida": 1752,
+      "costo_usd": 0.046956,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          836,
-          66
+        "claude-sonnet-5-5": [
+          6722,
+          1588
         ],
-        "simulado/auditor-determinista": [
-          366,
-          1
+        "claude-opus-5-5": [
+          2964,
+          164
         ]
       },
       "salida_de_escape": false,
@@ -685,19 +687,19 @@
       "categoria": "producto_superior",
       "descripcion": "Supera ampliamente (64 GB, 4 TB, 24 núcleos, 1 h)",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.647,
+      "segundos": 25.798,
       "pasos": 2,
-      "tokens_entrada": 1210,
-      "tokens_salida": 69,
-      "costo_usd": null,
+      "tokens_entrada": 9686,
+      "tokens_salida": 2289,
+      "costo_usd": 0.052195,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          838,
-          68
+        "claude-sonnet-5-5": [
+          6723,
+          2135
         ],
-        "simulado/auditor-determinista": [
-          372,
-          1
+        "claude-opus-5-5": [
+          2963,
+          154
         ]
       },
       "salida_de_escape": false,
@@ -727,19 +729,19 @@
       "categoria": "incumple",
       "descripcion": "Garantía de 1 año (exige 3) con el resto superior",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.622,
+      "segundos": 21.197,
       "pasos": 2,
-      "tokens_entrada": 1160,
-      "tokens_salida": 65,
-      "costo_usd": null,
+      "tokens_entrada": 9667,
+      "tokens_salida": 1834,
+      "costo_usd": 0.048095,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          813,
-          64
+        "claude-sonnet-5-5": [
+          6708,
+          1648
         ],
-        "simulado/auditor-determinista": [
-          347,
-          1
+        "claude-opus-5-5": [
+          2959,
+          186
         ]
       },
       "salida_de_escape": false,
@@ -769,19 +771,19 @@
       "categoria": "incumple",
       "descripcion": "Tiempo de respuesta de 24 horas (máximo 8) y 6 núcleos",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.63,
+      "segundos": 24.153,
       "pasos": 2,
-      "tokens_entrada": 1193,
-      "tokens_salida": 67,
-      "costo_usd": null,
+      "tokens_entrada": 9594,
+      "tokens_salida": 2115,
+      "costo_usd": 0.0501,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          830,
-          66
+        "claude-sonnet-5-5": [
+          6675,
+          1946
         ],
-        "simulado/auditor-determinista": [
-          363,
-          1
+        "claude-opus-5-5": [
+          2919,
+          169
         ]
       },
       "salida_de_escape": false,
@@ -811,19 +813,19 @@
       "categoria": "incumple",
       "descripcion": "Memoria de 8 GB (exige 16) con el resto igual",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.654,
+      "segundos": 23.814,
       "pasos": 2,
-      "tokens_entrada": 1164,
-      "tokens_salida": 68,
-      "costo_usd": null,
+      "tokens_entrada": 9548,
+      "tokens_salida": 2136,
+      "costo_usd": 0.051092,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          815,
-          67
+        "claude-sonnet-5-5": [
+          6647,
+          1878
         ],
-        "simulado/auditor-determinista": [
-          349,
-          1
+        "claude-opus-5-5": [
+          2901,
+          258
         ]
       },
       "salida_de_escape": false,
@@ -853,19 +855,19 @@
       "categoria": "incumple",
       "descripcion": "Almacenamiento de 256 GB (exige 512) con el resto superior",
       "estado_flujo": "PENDIENTE_REVISION_HUMANA",
-      "segundos": 0.743,
+      "segundos": 21.31,
       "pasos": 2,
-      "tokens_entrada": 1200,
-      "tokens_salida": 67,
-      "costo_usd": null,
+      "tokens_entrada": 9614,
+      "tokens_salida": 1935,
+      "costo_usd": 0.048461,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          833,
-          66
+        "claude-sonnet-5-5": [
+          6684,
+          1765
         ],
-        "simulado/auditor-determinista": [
-          367,
-          1
+        "claude-opus-5-5": [
+          2930,
+          170
         ]
       },
       "salida_de_escape": false,
@@ -895,19 +897,19 @@
       "categoria": "salida_de_escape",
       "descripcion": "Oferta incompleta: no menciona la garantía",
       "estado_flujo": "ESCAPE_HUMANO",
-      "segundos": 0.397,
+      "segundos": 8.014,
       "pasos": 2,
-      "tokens_entrada": 275,
-      "tokens_salida": 47,
-      "costo_usd": null,
+      "tokens_entrada": 2832,
+      "tokens_salida": 821,
+      "costo_usd": 0.009796,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          275,
-          47
+        "claude-sonnet-5-5": [
+          2832,
+          821
         ]
       },
       "salida_de_escape": true,
-      "motivo_escape": "La oferta no permite verificar: Garantía.",
+      "motivo_escape": "La oferta no menciona la garantía (mínimo 3 años en sitio). No hay evidencia textual ni página para ese requisito, por lo que no se puede calificar y se requiere revisión humana.",
       "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,
@@ -927,19 +929,19 @@
       "categoria": "salida_de_escape",
       "descripcion": "Oferta ambigua: núcleos 'según hoja del fabricante' sin valor",
       "estado_flujo": "ESCAPE_HUMANO",
-      "segundos": 0.428,
+      "segundos": 9.028,
       "pasos": 2,
-      "tokens_entrada": 284,
-      "tokens_salida": 55,
-      "costo_usd": null,
+      "tokens_entrada": 2861,
+      "tokens_salida": 942,
+      "costo_usd": 0.011005,
       "tokens_por_modelo": {
-        "simulado/principal-determinista": [
-          284,
-          55
+        "claude-sonnet-5-5": [
+          2861,
+          942
         ]
       },
       "salida_de_escape": true,
-      "motivo_escape": "La oferta no permite verificar: Núcleos del procesador.",
+      "motivo_escape": "La oferta no indica un valor para \"Núcleos del procesador\": solo dice \"según hoja técnica del fabricante\" y no se adjunta esa hoja ni el número de núcleos. No se puede verificar el mínimo de 8 núcleos sin suponer, por lo que se requiere revisión humana (por ejemplo, solicitar aclaración o la hoja técnica al proveedor). Los demás requisitos constan en la oferta y se evaluaron.",
       "fallo_tecnico_llm": false,
       "area_obtenida": null,
       "codigo_obtenido": null,

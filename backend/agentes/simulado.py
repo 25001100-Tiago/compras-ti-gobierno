@@ -91,7 +91,9 @@ def _clasificar(oficio: str) -> tuple[str | None, float]:
     # "La Unidad de Desarrollo solicita monitores" es soporte de hardware, no desarrollo de software.
     m = re.search(r"solicita(?:n)?\b", oficio, re.I)
     texto = _norm(oficio[m.end():] if m else oficio)
-    puntajes = {a: sum(texto.count(p) for p in _PALABRAS_AREA[a]) for a in AREAS_TECNICAS}
+    objeto = _norm(objeto_del_oficio(oficio))
+    # El objeto solicitado pesa más que los requisitos ("portátil con Wi-Fi 6" sigue siendo hardware).
+    puntajes = {a: sum(texto.count(p) + 3 * objeto.count(p) for p in _PALABRAS_AREA[a]) for a in AREAS_TECNICAS}
     mejor = max(puntajes, key=puntajes.get)
     total = sum(puntajes.values())
     return (mejor, puntajes[mejor] / total) if total else (None, 0.0)

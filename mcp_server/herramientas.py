@@ -184,6 +184,12 @@ _MARCAS_RE = [
 ]
 
 _CONTEXTO_PLAZO = re.compile(r"entrega|plazo|implementaci|instalaci|suministr|despacho", re.IGNORECASE)
+# Los SLA de servicio (tiempo de respuesta, atención, reparación…) en horas son legítimos: no son plazos de
+# entrega de bienes. Falso positivo detectado por la evaluación con LLM reales (Fase 5).
+_CONTEXTO_SLA = re.compile(r"respuesta|atenci[oó]n|soporte|reparaci|resoluci|incidente|correctiv|diagn[oó]stic|"
+                           r"sustituci|reemplazo|disponibilidad|mesa\s+de\s+ayuda", re.IGNORECASE)
+_ENTREGA_DE_BIENES = re.compile(r"plazo\s+de\s+entrega|entrega\s+de\s+(?:los\s+)?(?:bienes|equipos|licencias)|"
+                                r"entrega\s+total|implementaci[oó]n\s+completa", re.IGNORECASE)
 _PLAZO_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(horas?|hrs?|h|d[ií]as?)\b", re.IGNORECASE)
 _INMEDIATO_RE = re.compile(r"entrega\s+inmediata|de\s+inmediato|mismo\s+d[ií]a", re.IGNORECASE)
 _DISPONIBILIDAD_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%", re.IGNORECASE)
@@ -251,7 +257,8 @@ def auditar_sesgo_y_marcas(especificacion_json: str) -> dict:
                               "fragmento": _INMEDIATO_RE.search(texto).group(0),
                               "detalle": "Plazo de entrega inmediato: restringe la competencia a quien tenga inventario.",
                               "sugerencia": "Definir un plazo razonable en días hábiles (p. ej. 30 a 60)."})
-        if _CONTEXTO_PLAZO.search(texto):
+        es_sla = bool(_CONTEXTO_SLA.search(texto)) and not _ENTREGA_DE_BIENES.search(texto)
+        if _CONTEXTO_PLAZO.search(texto) and not es_sla:
             for m in _PLAZO_RE.finditer(texto):
                 cantidad = _a_float(m.group(1))
                 unidad = m.group(2).lower()
@@ -411,12 +418,15 @@ def verificar_regla_producto_superior(requisito_minimo: str, ofertado_proveedor:
         menor_es_mejor = False
     a, b = minimo["valor_base"], ofertado["valor_base"]
     tolerancia = max(abs(a), abs(b)) * 1e-9
+    # El umbral se nombra según el criterio: con "menor es mejor" el requisito es un MÁXIMO (p. ej. tiempo de
+    # respuesta); llamarlo "mínimo" hizo que el auditor LLM escalara un dictamen correcto (evaluación Fase 5).
+    umbral = "máximo permitido" if menor_es_mejor else "mínimo exigido"
     if abs(a - b) <= tolerancia:
         calificacion, relacion = "CUMPLE", "igual al"
     elif (b < a) if menor_es_mejor else (b > a):
         calificacion, relacion = "SUPERA_VALIDO", "mejor que el"
     else:
-        calificacion, relacion = "NO_CUMPLE", "inferior al"
+        calificacion, relacion = "NO_CUMPLE", "peor que el"
     sentido = "menor es mejor" if menor_es_mejor else "mayor es mejor"
     return {
         **base,
@@ -424,6 +434,6 @@ def verificar_regla_producto_superior(requisito_minimo: str, ofertado_proveedor:
         "criterio": sentido,
         "calificacion_item": calificacion,
         "salida_de_escape": False,
-        "justificacion": (f"Ofertado '{ofertado['valor_original']}' es {relacion} mínimo "
+        "justificacion": (f"Ofertado '{ofertado['valor_original']}' es {relacion} {umbral} "
                           f"'{minimo['valor_original']}' ({dimension}, {sentido})."),
     }

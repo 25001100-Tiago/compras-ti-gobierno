@@ -62,10 +62,10 @@ def _resumen_ejecucion(ejecucion) -> dict[str, Any]:
 
 def _manejar_generar_especificacion(evento: dict[str, Any]) -> dict[str, Any]:
     from agentes.grafo_especificacion import ejecutar_grafo_especificacion
-    from agentes.infraestructura import openrouter_configurado
+    from agentes.infraestructura import llm_configurado
 
-    if not openrouter_configurado():
-        return {"ignorado": True, "motivo": "OPENROUTER_API_KEY no configurada"}
+    if not llm_configurado():
+        return {"ignorado": True, "motivo": "LLM no configurado (LLM_PROVIDER=" + settings.LLM_PROVIDER + ")"}
     expediente = ExpedienteCompra.objects.get(pk=evento["expediente_id"])
     return _resumen_ejecucion(
         ejecutar_grafo_especificacion(expediente, observaciones_director=evento.get("observaciones_director", ""))
@@ -74,12 +74,12 @@ def _manejar_generar_especificacion(evento: dict[str, Any]) -> dict[str, Any]:
 
 def _manejar_evaluar_oferta(evento: dict[str, Any]) -> dict[str, Any]:
     from agentes.grafo_dictamen import ejecutar_grafo_dictamen
-    from agentes.infraestructura import openrouter_configurado
+    from agentes.infraestructura import llm_configurado
 
     from .models import EvaluacionOferta
 
-    if not openrouter_configurado():
-        return {"ignorado": True, "motivo": "OPENROUTER_API_KEY no configurada"}
+    if not llm_configurado():
+        return {"ignorado": True, "motivo": "LLM no configurado (LLM_PROVIDER=" + settings.LLM_PROVIDER + ")"}
     oferta = EvaluacionOferta.objects.select_related("expediente").get(pk=evento["oferta_id"])
     return _resumen_ejecucion(ejecutar_grafo_dictamen(oferta))
 

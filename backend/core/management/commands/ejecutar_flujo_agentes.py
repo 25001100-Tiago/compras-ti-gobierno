@@ -20,7 +20,7 @@ class Command(BaseCommand):
         grupo = parser.add_mutually_exclusive_group(required=True)
         grupo.add_argument("--expediente", type=int)
         grupo.add_argument("--oferta", type=int)
-        parser.add_argument("--llm", choices=["openrouter", "simulado"], default="openrouter")
+        parser.add_argument("--llm", choices=["auto", "openrouter", "claude-cli", "simulado"], default="auto")
 
     def handle(self, *args, **opciones):
         from agentes.grafo_dictamen import ejecutar_grafo_dictamen

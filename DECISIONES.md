@@ -113,6 +113,45 @@ motivación y las alternativas descartadas. Formato breve tipo ADR.
   el límite es 2.2 de cada 10: **para demostrar ≤ 0.5 de cada 10 se necesitan ≥ 59 dictámenes sin error**. La suite
   confirma la tendencia, pero la afirmación estadística requiere ampliar con expedientes históricos.
 
+### D-19 · Proveedor `claude-cli`: puente local a Claude Code
+- **Decisión**: `scripts/claude_cli_proxy.py` (FastAPI + Uvicorn, `0.0.0.0:8085`) expone `/v1/chat/completions`
+  compatible con OpenAI y ejecuta `claude -p --output-format json` por petición. `response_format=json_schema` se
+  pasa a `--json-schema` (Claude Code valida la salida estructurada); los mensajes `system` van a `--system-prompt`
+  (sustituye el prompt de Claude Code), sin herramientas (`--tools ""`), sin MCP, sin comandos y sin persistir
+  sesión, en un directorio temporal para no cargar el CLAUDE.md del proyecto. Devuelve `usage` en formato OpenAI y
+  el id real del modelo (`claude-sonnet-5-5`), que es lo que queda en la bitácora.
+- **Seguridad**: el puerto debe ser visible para Docker, por lo que el puente exige `Authorization: Bearer
+  CLAUDE_PROXY_TOKEN` (comparación en tiempo constante) y no arranca sin token; no registra el contenido de los
+  prompts (ofertas confidenciales). Concurrencia acotada (2 procesos `claude` simultáneos).
+- **Modelos**: `sonnet` para orquestador/expertos/evaluador/revisor y `opus` para el auditor anti-sesgo y la
+  validación cruzada. La validación cruzada pasa a ser entre dos modelos de la misma familia (Claude) en lugar de
+  dos proveedores: es menos independiente que Claude + OpenAI; con OpenRouter se puede volver a un auditor de otro proveedor.
+- **Alcance**: usa la suscripción personal del desarrollador; adecuado para desarrollo, evaluación y demostración
+  locales. Un despliegue institucional debe usar API keys con condiciones comerciales.
+- `--bare` no sirve: omite el inicio de sesión de la suscripción (exige API key).
+
+### D-20 · La garantía de la especificación se evalúa en el dictamen
+- Defecto hallado por la prueba real con Claude: la garantía vive en un campo propio de la especificación y el
+  evaluador solo revisaba `caracteristicas`; el Revisor Final (Proxy DTI) lo detectó y escaló. Ahora
+  `requisitos_evaluables()` añade la garantía como requisito verificable con cita de página.
+
+### D-21 · Defectos de las herramientas deterministas hallados por los LLM reales
+La evaluación con Claude (sonnet + opus) produjo escalamientos que, al revisarlos, eran defectos de las
+herramientas y no del modelo:
+- `verificar_regla_producto_superior` redactaba "inferior al **mínimo** '8 horas'" para un requisito de **máximo**;
+  el auditor (opus) lo señaló como inconsistencia y escaló un dictamen correcto. Ahora nombra "máximo permitido" o
+  "mínimo exigido" según el criterio.
+- `auditar_sesgo_y_marcas` marcaba los SLA de servicio en horas ("atención y reparación en 8 horas") como plazos de
+  entrega irrealizables, lo que agotaba los ciclos de re-redacción. Ahora distingue SLA de plazo de entrega de bienes.
+- Los datos de prueba de la propia suite tenían defectos que los modelos señalaron con razón (unidad requirente
+  distinta a la del oficio, una página faltante en las ofertas, oficios sin plazo de entrega); se corrigieron.
+
+### D-22 · Escalamientos de especificaciones con LLM reales
+Con modelos reales, una parte de las especificaciones termina en Salida de Escape porque el auditor (opus) exige
+datos que el oficio no trae (p. ej. presupuesto PoE, si las horas son hábiles o calendario, lugar del servicio).
+Es el comportamiento deseado por la regla "cero alucinaciones": el sistema pide el dato al humano en lugar de
+inventarlo. La tasa de resolución automática se reporta como métrica aparte en `metricas_exito.md`.
+
 ## Pendientes conocidos
 - **Saldo en OpenRouter**: la cuenta tiene `total_credits = 0` (el tope de USD 100 de la key es un límite de gasto, no
   saldo). Con créditos: `pytest -m openrouter`, `evaluar_calidad_mlflow.py --llm openrouter` y

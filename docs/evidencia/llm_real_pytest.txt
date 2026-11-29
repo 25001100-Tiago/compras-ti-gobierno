@@ -1,0 +1,19 @@
+Operations to perform:
+  Apply all migrations: admin, auth, contenttypes, core, sessions
+Running migrations:
+  No migrations to apply.
+Insumos: 0 creados, 26 actualizados (total 26). Precedentes RAG: 0 creados, 8 actualizados (total 8).
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+django: version: 5.2.19, settings: config.settings (from ini)
+rootdir: /app
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.16.0, langsmith-0.14.17, django-4.14.0
+collecting ... collected 127 items / 124 deselected / 3 selected
+
+tests/test_flujo_multiagente.py::test_real_especificacion_sin_marcas PASSED [ 33%]
+tests/test_flujo_multiagente.py::test_real_producto_superior_si_cumple PASSED [ 66%]
+tests/test_flujo_multiagente.py::test_real_oferta_incompleta_escala PASSED [100%]
+
+================= 3 passed, 124 deselected in 81.56s (0:01:21) =================

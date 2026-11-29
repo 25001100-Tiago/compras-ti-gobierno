@@ -6,11 +6,11 @@ from django.db import connection
 def pytest_collection_modifyitems(config, items):
     from django.conf import settings
 
-    # Las pruebas reales contra OpenRouter consumen créditos: solo corren si se piden con `-m openrouter`.
-    if "openrouter" not in (config.getoption("-m") or ""):
-        omitir_real = pytest.mark.skip(reason="prueba real de OpenRouter: ejecutar con -m openrouter")
+    # Las pruebas con LLM real (claude-cli u OpenRouter) consumen cuota: solo corren con `-m llm_real`.
+    if "llm_real" not in (config.getoption("-m") or ""):
+        omitir_real = pytest.mark.skip(reason="prueba con LLM real: ejecutar con -m llm_real")
         for item in items:
-            if "openrouter" in item.keywords:
+            if "llm_real" in item.keywords:
                 item.add_marker(omitir_real)
 
     if settings.DATABASES["default"]["ENGINE"].endswith("sqlite3"):

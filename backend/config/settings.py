@@ -103,9 +103,19 @@ KAFKA_BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092"
 KAFKA_TOPIC_EXPEDIENTES = os.environ.get("KAFKA_TOPIC_EXPEDIENTES", "expedientes.eventos")
 MLFLOW_TRACKING_URI = os.environ.get("MLFLOW_TRACKING_URI", "http://mlflow:5000")
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
-MODELO_PRINCIPAL = os.environ.get("MODELO_PRINCIPAL", "anthropic/claude-sonnet-5.5")
-MODELO_AUDITOR = os.environ.get("MODELO_AUDITOR", "openai/gpt-4o-mini")
 LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "4096"))
+# Proveedor de LLM: "openrouter" (API key) o "claude-cli" (puente local scripts/claude_cli_proxy.py que usa la
+# sesión autenticada de Claude Code del host; los contenedores lo alcanzan en host.docker.internal:8085).
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openrouter").strip().lower()
+OPENAI_API_BASE = os.environ.get("OPENAI_API_BASE", "http://host.docker.internal:8085/v1")
+CLAUDE_PROXY_TOKEN = os.environ.get("CLAUDE_PROXY_TOKEN", "")
+LLM_TIMEOUT_SEGUNDOS = float(os.environ.get("LLM_TIMEOUT_SEGUNDOS", "300" if LLM_PROVIDER == "claude-cli" else "120"))
+if LLM_PROVIDER == "claude-cli":
+    MODELO_PRINCIPAL = os.environ.get("CLAUDE_MODELO_PRINCIPAL", "sonnet")  # orquestador, expertos, evaluador, revisor
+    MODELO_AUDITOR = os.environ.get("CLAUDE_MODELO_AUDITOR", "opus")  # auditor anti-sesgo y validación cruzada
+else:
+    MODELO_PRINCIPAL = os.environ.get("MODELO_PRINCIPAL", "anthropic/claude-sonnet-5.5")
+    MODELO_AUDITOR = os.environ.get("MODELO_AUDITOR", "openai/gpt-4o-mini")
 
 # --- Orquestación multiagente (Fase 3) ---
 # Tópico donde cada nodo del grafo publica su evento de avance.

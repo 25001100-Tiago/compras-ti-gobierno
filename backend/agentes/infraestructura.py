@@ -94,6 +94,48 @@ class LLMOpenRouter:
                             tokens_entrada=int(uso.get("input_tokens", 0)), tokens_salida=int(uso.get("output_tokens", 0)))
 
 
+class LLMClaudeCLI:
+    """Claude vía el puente local ``scripts/claude_cli_proxy.py`` (API compatible con OpenAI → ``claude -p``).
+
+    Usa ``langchain_openai.ChatOpenAI`` con ``response_format=json_schema``: el puente pasa el esquema a
+    ``claude -p --json-schema`` y Claude Code valida la salida estructurada. En la bitácora queda el id real del
+    modelo devuelto por Claude Code (p. ej. ``claude-sonnet-5-5``).
+    """
+
+    def __init__(self, modelo: str, *, base_url: str | None = None, token: str | None = None,
+                 timeout: float | None = None, max_reintentos: int = 1):
+        from langchain_openai import ChatOpenAI
+
+        self.modelo = modelo
+        self.chat = ChatOpenAI(
+            model=modelo,
+            base_url=base_url or settings.OPENAI_API_BASE,
+            api_key=token or settings.CLAUDE_PROXY_TOKEN,
+            timeout=timeout or settings.LLM_TIMEOUT_SEGUNDOS,  # ChatOpenAI: segundos
+            max_retries=max_reintentos,
+            max_tokens=settings.LLM_MAX_TOKENS,
+        )
+
+    def invocar(self, rol: str, esquema: type[M], sistema: str, contexto: dict[str, Any]) -> RespuestaLLM:
+        from langchain_core.messages import HumanMessage, SystemMessage
+
+        estructurado = self.chat.with_structured_output(esquema, method="json_schema", include_raw=True).with_config(
+            run_name=f"{rol}:claude-cli/{self.modelo}", tags=[rol, "claude-cli"]
+        )
+        try:
+            resultado = estructurado.invoke([SystemMessage(content=sistema), HumanMessage(content=_mensaje_usuario(contexto))])
+        except Exception as exc:
+            raise ErrorAgente(f"Fallo del modelo claude-cli/{self.modelo} en {rol}: {exc}") from exc
+        if resultado.get("parsing_error") or resultado.get("parsed") is None:
+            raise ErrorAgente(f"El modelo claude-cli/{self.modelo} devolvió una salida que no cumple el contrato "
+                              f"{esquema.__name__}: {resultado.get('parsing_error')}")
+        crudo = resultado.get("raw")
+        uso = getattr(crudo, "usage_metadata", None) or {}
+        modelo_real = (getattr(crudo, "response_metadata", None) or {}).get("model_name") or self.modelo
+        return RespuestaLLM(objeto=resultado["parsed"], modelo=modelo_real,
+                            tokens_entrada=int(uso.get("input_tokens", 0)), tokens_salida=int(uso.get("output_tokens", 0)))
+
+
 GuionLLM = Callable[[str, type[BaseModel], dict[str, Any]], dict[str, Any]]
 
 
@@ -129,11 +171,35 @@ def openrouter_configurado() -> bool:
     return (settings.OPENROUTER_API_KEY or "").strip() not in PLACEHOLDERS_API_KEY
 
 
+def claude_cli_configurado() -> bool:
+    return bool(settings.CLAUDE_PROXY_TOKEN and settings.OPENAI_API_BASE)
+
+
+def llm_configurado() -> bool:
+    """True si el proveedor elegido en ``LLM_PROVIDER`` tiene sus credenciales."""
+    return claude_cli_configurado() if settings.LLM_PROVIDER == "claude-cli" else openrouter_configurado()
+
+
 def crear_llms_openrouter() -> tuple[LLMOpenRouter, LLMOpenRouter]:
     """Devuelve (principal, auditor). El auditor debe ser de otro proveedor para la validación cruzada."""
     if not openrouter_configurado():
         raise ErrorAgente("OPENROUTER_API_KEY no está configurada en .env")
     return LLMOpenRouter(settings.MODELO_PRINCIPAL), LLMOpenRouter(settings.MODELO_AUDITOR)
+
+
+def crear_llms_claude_cli() -> tuple[LLMClaudeCLI, LLMClaudeCLI]:
+    if not claude_cli_configurado():
+        raise ErrorAgente("LLM_PROVIDER=claude-cli requiere CLAUDE_PROXY_TOKEN y OPENAI_API_BASE en .env")
+    return LLMClaudeCLI(settings.MODELO_PRINCIPAL), LLMClaudeCLI(settings.MODELO_AUDITOR)
+
+
+def crear_llms_reales(proveedor: str | None = None):
+    proveedor = proveedor or settings.LLM_PROVIDER
+    if proveedor == "claude-cli":
+        return crear_llms_claude_cli()
+    if proveedor == "openrouter":
+        return crear_llms_openrouter()
+    raise ErrorAgente(f"LLM_PROVIDER desconocido: {proveedor}")
 
 
 # ============================================================================ Herramientas MCP
@@ -328,15 +394,15 @@ class Dependencias:
     publicador: PublicadorEventos = field(default_factory=PublicadorMemoria)
 
     @classmethod
-    def produccion(cls, llm: str = "openrouter") -> "Dependencias":
-        """Servicios reales (MCP, Kafka). ``llm='simulado'`` usa los agentes deterministas de
-        ``agentes.simulado`` (quedan registrados como ``simulado/...`` en la bitácora)."""
+    def produccion(cls, llm: str = "auto") -> "Dependencias":
+        """Servicios reales (MCP, Kafka). ``llm``: ``auto`` (= ``LLM_PROVIDER``), ``openrouter``, ``claude-cli``
+        o ``simulado`` (agentes deterministas, registrados como ``simulado/...`` en la bitácora)."""
         if llm == "simulado":
             from .simulado import crear_llms_simulados
 
             principal, auditor = crear_llms_simulados()
         else:
-            principal, auditor = crear_llms_openrouter()
+            principal, auditor = crear_llms_reales(None if llm == "auto" else llm)
         publicador: PublicadorEventos = PublicadorKafka() if settings.AGENTES_KAFKA_HABILITADO else PublicadorMemoria()
         return cls(principal, auditor, crear_cliente_herramientas(), publicador)
 

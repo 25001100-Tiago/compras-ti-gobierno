@@ -25,3 +25,7 @@ pymupdf>=1.24,<2.0
 # --- Pruebas ---
 pytest>=8.0
 pytest-django>=4.9
+
+# --- Puente local claude-cli (se ejecuta en el host; aquí solo para sus pruebas) ---
+fastapi>=0.115,<1.0
+uvicorn>=0.32,<1.0

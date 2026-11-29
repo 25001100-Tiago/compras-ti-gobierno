@@ -14,6 +14,13 @@ x-python-env: &python-env
   MODELO_PRINCIPAL: ${MODELO_PRINCIPAL:-anthropic/claude-sonnet-5.5}
   MODELO_AUDITOR: ${MODELO_AUDITOR:-openai/gpt-4o-mini}
   LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
+  # Proveedor de LLM: openrouter (API key) o claude-cli (puente local scripts/claude_cli_proxy.py en el host)
+  LLM_PROVIDER: ${LLM_PROVIDER:-openrouter}
+  OPENAI_API_BASE: ${OPENAI_API_BASE:-http://host.docker.internal:8085/v1}
+  CLAUDE_PROXY_TOKEN: ${CLAUDE_PROXY_TOKEN:-}
+  CLAUDE_MODELO_PRINCIPAL: ${CLAUDE_MODELO_PRINCIPAL:-sonnet}
+  CLAUDE_MODELO_AUDITOR: ${CLAUDE_MODELO_AUDITOR:-opus}
+  LLM_TIMEOUT_SEGUNDOS: ${LLM_TIMEOUT_SEGUNDOS:-300}
   KAFKA_TOPIC_AVANCE_AGENTES: ${KAFKA_TOPIC_AVANCE_AGENTES:-eventos-compras-ti}
   MLFLOW_EXPERIMENTO_AGENTES: ${MLFLOW_EXPERIMENTO_AGENTES:-compras-ti-agentes}
   DIRECTOR_TOKEN: ${DIRECTOR_TOKEN:-}
@@ -128,6 +135,7 @@ services:
       <<: *python-env
     ports:
       - "${BACKEND_HOST_PORT:-8000}:8000"
+    extra_hosts: ["host.docker.internal:host-gateway"]  # puente claude-cli en el host (WSL) :8085
     volumes:
       - ./:/app
     depends_on:
@@ -145,6 +153,7 @@ services:
     image: compras-ti/backend:dev
     restart: unless-stopped
     command: ["python", "backend/manage.py", "procesar_eventos_agentes"]
+    extra_hosts: ["host.docker.internal:host-gateway"]  # puente claude-cli en el host (WSL) :8085
     environment:
       <<: *python-env
       # Los agentes consumen las herramientas por protocolo MCP y ejecutan el grafo al recibir expedientes.

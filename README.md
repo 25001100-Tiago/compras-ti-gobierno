@@ -16,10 +16,36 @@ con trazabilidad SHA-256 encadenada y firma obligatoria del Director de TI.
 | 4 | API Django Ninja (carga, SSE, firma del Director, descargas) y frontend React de 3 pantallas |
 | 5 | Suite de evaluación de 24 casos en MLflow, métricas de éxito y auditoría e2e del stack |
 
+## Proveedor de LLM: Claude Code local (`claude-cli`) u OpenRouter
+
+Por defecto (`LLM_PROVIDER=claude-cli`) los agentes usan la sesión autenticada de **Claude Code** del equipo a
+través de un puente local compatible con la API de OpenAI, que traduce cada llamada a `claude -p`:
+
+```bash
+# En el host (WSL), una sola vez:
+python3 -m venv .venv && .venv/bin/pip install -r requirements-proxy.txt
+# Encender el puente (escucha en 0.0.0.0:8085; exige el CLAUDE_PROXY_TOKEN de .env):
+.venv/bin/python scripts/claude_cli_proxy.py          # equivale a: python scripts/claude_cli_proxy.py
+# o en segundo plano:
+setsid nohup .venv/bin/python scripts/claude_cli_proxy.py > ~/.cache/compras-ti/claude-proxy.log 2>&1 &
+curl localhost:8085/health
+```
+
+Los contenedores `backend` y `agent-worker` lo alcanzan en `http://host.docker.internal:8085/v1`
+(`extra_hosts: host-gateway`). Modelos: `CLAUDE_MODELO_PRINCIPAL=sonnet` (orquestador, expertos, evaluador,
+revisor) y `CLAUDE_MODELO_AUDITOR=opus` (auditor anti-sesgo y validación cruzada); cualquier petición puede
+forzar otro con la cabecera `X-Claude-Model: haiku|sonnet|opus`. Para usar OpenRouter: `LLM_PROVIDER=openrouter`
+y `OPENROUTER_API_KEY` con saldo.
+
+> El puente usa la suscripción personal de Claude Code y está pensado para desarrollo, evaluación y demostración
+> en el equipo del desarrollador. Para un despliegue institucional use una API key (OpenRouter o la API de
+> Anthropic) bajo las condiciones comerciales correspondientes (ver DECISIONES D-19).
+
 ## Inicio rápido
 
 ```bash
-cp .env.example .env            # ajustar OPENROUTER_API_KEY, DIRECTOR_TOKEN y, si hay conflicto, *_HOST_PORT
+cp .env.example .env            # ajustar CLAUDE_PROXY_TOKEN (o OPENROUTER_API_KEY), DIRECTOR_TOKEN y *_HOST_PORT
+.venv/bin/python scripts/claude_cli_proxy.py &   # puente claude-cli (ver sección anterior)
 docker compose up -d --build    # los 7 servicios deben quedar "healthy"
 docker compose exec backend python backend/manage.py seed_datos_ti
 curl http://localhost:${BACKEND_HOST_PORT:-8000}/api/health
@@ -75,14 +101,14 @@ y **Bandeja de Revisión y Firma del Director de TI**.
 # (exactas, superiores, incumplidas y casos que deben activar la Salida de Escape).
 # Registra la corrida en MLflow (experimento "compras-ti-evaluacion") y escribe docs/evidencia/metricas_exito.md
 docker compose run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e MCP_URL=http://mcp-server:8765/mcp \
-    -e MLFLOW_HOST_PORT=5010 backend python scripts/evaluar_calidad_mlflow.py --llm openrouter   # o simulado
+    -e MLFLOW_HOST_PORT=5010 backend python scripts/evaluar_calidad_mlflow.py --llm claude-cli   # u openrouter / simulado
 
-# Autoinspección e2e desde el host (solo Python estándar): servicios healthy, flujos de Especificación y
-# Dictamen de principio a fin por la API, modelos registrados en la bitácora, Kafka y MLflow.
-python3 scripts/auditoria_e2e.py --llm openrouter --salida docs/evidencia/auditoria_e2e.txt
+# Autoinspección e2e desde el host (solo Python estándar): servicios healthy, puente activo, flujos de
+# Especificación y Dictamen de principio a fin por la API, modelos reales en la bitácora, Kafka y MLflow.
+python3 scripts/auditoria_e2e.py --llm claude-cli --salida docs/evidencia/auditoria_e2e.txt
 
-# Pruebas reales contra OpenRouter (consumen créditos; se omiten en la suite normal)
-./scripts/run_tests.sh -m openrouter
+# Pruebas con LLM real (consumen cuota; se omiten en la suite normal)
+./scripts/run_tests.sh -m llm_real
 ```
 
 | Métrica de éxito | Línea base | Objetivo | Último resultado (`docs/evidencia/metricas_exito.md`, modo simulado) |
@@ -104,7 +130,7 @@ python3 scripts/auditoria_e2e.py --llm openrouter --salida docs/evidencia/audito
 ```bash
 ./scripts/run_tests.sh                 # PostgreSQL real dentro de Docker (suite completa)
 DJANGO_DB_ENGINE=sqlite pytest         # modo rápido sin Docker (omite pruebas exclusivas de PostgreSQL)
-./scripts/run_tests.sh -m openrouter   # pruebas reales contra OpenRouter (solo bajo demanda: consumen créditos)
+./scripts/run_tests.sh -m llm_real     # pruebas con LLM real (claude-cli u OpenRouter; solo bajo demanda)
 ```
 
 > Los códigos de insumo y renglones de la semilla son ilustrativos; validarlos contra el Catálogo de

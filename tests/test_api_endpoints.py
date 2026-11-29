@@ -257,8 +257,8 @@ def test_flujo_dictamen_bandeja_aprobacion_y_descarga(client, eventos, semilla):
     detalle = client.get(f"/api/expedientes/{expediente.pk}").json()
     (o,) = detalle["ofertas"]
     assert o["dictamen_binario"] == "SI_CUMPLE" and o["pendiente_director"] is True
-    assert [i["calificacion_item"] for i in o["matriz_evaluacion"]] == ["SUPERA_VALIDO"] * 3
-    assert [i["pagina_evidencia"] for i in o["matriz_evaluacion"]] == [2, 3, 2]
+    assert [i["calificacion_item"] for i in o["matriz_evaluacion"]] == ["SUPERA_VALIDO"] * 4
+    assert [i["pagina_evidencia"] for i in o["matriz_evaluacion"]] == [2, 3, 2, 3]
     assert client.get(f"/api/ofertas/{oferta.pk}/dictamen.docx").status_code == 409
 
     r = _revision(client, expediente.pk, oferta_id=oferta.pk)
