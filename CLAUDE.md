@@ -54,6 +54,7 @@ Módulos clave:
 |---|---|
 | `backend/core/models.py` | 9 modelos (incl. `Rol`/`Usuario`, `FragmentoDocumentoRAG`, `JustificacionTecnica`); `CategoriaCompra` + `codigo_insumo_obligatorio`; `registrar_paso_bitacora` (con `usuario`/`accion`), `sellar_dictamen`, `verificar_integridad_expediente`; v2·B: `sellar_justificacion`/`verificar_sello_justificacion`, `motivo_sin_firma_tecnica` |
 | `backend/core/rag.py` | v2·B · fragmentación, indexación (un vector por fragmento) y purga de documentos RAG |
+| `backend/servicios/generador_plantilla.py` | v2·C · llena la plantilla institucional activa (DOCX/Markdown de `/api/rag/documentos`) con los datos aprobados → `.docx`/`.pdf`; anexo de justificación, firmas al pie (Firma Técnica + Vo.Bo.) y hash de verificación; anti-sesgo fuera del anexo; `POST /api/expedientes/{id}/generar-documento` (`plantillas.generar`) |
 | `backend/api/rag.py` · `justificaciones.py` | v2·B · ABC `/api/rag/documentos` (admin) con re-indexación/purga y `/api/rag/buscar`; anexo `/api/expedientes/{id}/justificacion-tecnica` (+ `/aprobar`) (`analista_ti`, `directordti`) |
 | `backend/core/rbac.py` | v2 · catálogo de permisos, 5 roles base + usuarios de prueba (`sembrar_roles_y_usuarios`), JWT HS256, `exigir_permiso` / `exigir_rol` |
 | `backend/api/auth.py` · `administracion.py` · `catalogos.py` | v2 · `/api/auth/login|me`; CRUD `/api/usuarios`, `/api/roles` (admin); ABC `/api/insumos` + `/api/insumos/sugerencias` (admin, analista_ti) |
@@ -68,7 +69,7 @@ Módulos clave:
 | `backend/agentes/grafo_especificacion.py` | Orquestador → [Justificación Técnica si el oficio nombra marcas] → Experto (×4) → Gestor de insumos → Auditor anti-sesgo (≤ 2 re-redacciones; exige el anexo sellado) → Revisor final → pausa |
 | `backend/agentes/grafo_dictamen.py` | Evaluador de ofertas (cita de página verificada + regla de producto superior + validación cruzada + neutralización de marcas y bloqueo anti-sesgo) → Revisor final → pausa |
 | `backend/api/endpoints.py` | API Ninja (JWT obligatorio): carga de oficios/ofertas → Kafka, consulta por visibilidad de rol, bitácora, SSE `/stream` (`?token=`), `firmar` (analista_ti) → `visto-bueno` (directordti), `PUT /insumo`, `revision-director` (dictámenes; JWT directordti + `X-Director-Token`), descargas `.docx` |
-| `frontend/src/pantallas/` | Nuevo Proceso · Monitor Multiagente (SSE, 4 fases) · Bandeja de Revisión y Firma del Director |
+| `frontend/src/pantallas/` | Navegación por permisos de los 5 roles: Nuevo Proceso · Monitor Multiagente (SSE) · Expedientes y firmas (sugerencias de insumo, Justificación Técnica, Firmar / Vo.Bo. / Devolver, Descargar Plantilla Final) · Base de conocimiento (ABC RAG) · Catálogo de insumos · Usuarios y roles |
 | `scripts/claude_cli_proxy.py` | Puente local OpenAI-compatible → `claude -p` (proveedor `LLM_PROVIDER=claude-cli`, puerto 8085, token obligatorio) |
 | `backend/agentes/simulado.py` | Agentes deterministas (modo `simulado`, sin API key) para evaluación y auditoría |
 | `scripts/evaluar_calidad_mlflow.py` | Suite de 12 casos → MLflow + `docs/evidencia/metricas_exito.md` |

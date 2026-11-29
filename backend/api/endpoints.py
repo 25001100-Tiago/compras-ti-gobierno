@@ -667,6 +667,49 @@ def seleccionar_insumo(request, expediente_id: int, datos: SeleccionInsumoIn):
             "codigo_anterior": anterior, "hash_bitacora": registro.hash_actual}
 
 
+# =========================================================================== v2·C · documento final desde plantilla
+class GenerarDocumentoIn(Schema):
+    formato: Literal["docx", "pdf"] = "docx"
+    tipo: Literal["especificacion", "dictamen"] = "especificacion"
+    oferta_id: Optional[int] = None
+
+
+@router.post("/expedientes/{expediente_id}/generar-documento", tags=["documentos"])
+def generar_documento_final(request, expediente_id: int, datos: GenerarDocumentoIn):
+    """Llena la plantilla institucional activa (``/api/rag/documentos``) con los datos aprobados del expediente
+    y devuelve el archivo (.docx o .pdf). Permiso ``plantillas.generar``. Requiere Firma Técnica + Vo.Bo.
+
+    Cabeceras de respuesta: ``X-Plantilla-Id``/``X-Plantilla-Origen``, ``X-Hash-Verificacion`` (registro de
+    bitácora que avala el documento), ``X-Hash-Documento`` (SHA-256 del archivo) y ``X-Hash-Bitacora`` (registro
+    de la generación).
+    """
+    from servicios.generador_plantilla import ErrorGeneracion, generar_documento
+
+    usuario = exigir_permiso(request, "plantillas.generar")
+    expediente = _expediente_visible(request, expediente_id)
+    oferta = None
+    if datos.tipo == "dictamen":
+        if datos.oferta_id is None:
+            raise HttpError(400, "Indique oferta_id para generar el dictamen.")
+        oferta = get_object_or_404(EvaluacionOferta, pk=datos.oferta_id, expediente=expediente)
+    try:
+        with transaction.atomic():
+            documento = generar_documento(expediente, usuario=usuario, tipo=datos.tipo, oferta=oferta,
+                                          formato=datos.formato)
+    except ErrorGeneracion as exc:
+        raise HttpError(exc.estado, str(exc)) from exc
+    respuesta = HttpResponse(documento.contenido, content_type=documento.content_type)
+    respuesta["Content-Disposition"] = f'attachment; filename="{documento.nombre_archivo}"'
+    respuesta["X-Plantilla-Id"] = str(documento.plantilla["id"] or "")
+    respuesta["X-Plantilla-Origen"] = documento.plantilla["origen"]
+    respuesta["X-Hash-Verificacion"] = documento.hash_verificacion
+    respuesta["X-Hash-Documento"] = documento.hash_documento
+    respuesta["X-Hash-Bitacora"] = documento.hash_bitacora
+    respuesta["Access-Control-Expose-Headers"] = ("Content-Disposition, X-Plantilla-Id, X-Plantilla-Origen, "
+                                                  "X-Hash-Verificacion, X-Hash-Documento, X-Hash-Bitacora")
+    return respuesta
+
+
 # =========================================================================== descargas .docx
 def _exigir_documento_sin_marcas(contenido: dict, nombre: str) -> None:
     """Defensa en profundidad (regla inviolable v2): ningún .docx oficial sale con marcas explícitas."""

@@ -32,8 +32,9 @@ function estadoFase(fase: FaseUI, pasos: Paso[], estado: ExpedienteResumen | nul
   if (propios.some((p) => p.agente_rol === "salida_de_escape" || p.salida_de_escape)) return "escape";
   if (fase.numero === 4) {
     if (estado?.estado === "ESCAPE_HUMANO") return "escape";
-    if (estado?.estado === "APROBADO_Y_FIRMADO" && propios.length) return "firmado";
-    if (estado?.estado === "PENDIENTE_REVISION_DIRECTOR" || (estado?.ofertas_pendientes_director ?? 0) > 0)
+    if ((estado?.estado === "APROBADO_Y_FIRMADO" || estado?.estado === "aprobado") && propios.length) return "firmado";
+    if (["PENDIENTE_REVISION_DIRECTOR", "pendiente_visto_bueno", "en_revision"].includes(estado?.estado ?? "")
+        || (estado?.ofertas_pendientes_director ?? 0) > 0)
       return "espera_humana";
     return propios.length ? "completado" : "pendiente";
   }

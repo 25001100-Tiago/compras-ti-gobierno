@@ -1,0 +1,69 @@
+# Auditoría e2e — 2026-11-29T11:25:22-0600
+API http://localhost:8010/api · LLM: simulado
+
+## 1. Servicios del docker-compose
+  ✅ db — healthy
+  ✅ kafka — healthy
+  ✅ mlflow — healthy
+  ✅ mcp-server — healthy
+  ✅ backend — healthy
+  ✅ agent-worker — healthy
+  ✅ frontend — healthy
+  ✅ Login JWT del usuario de prueba 'analista_ti' — HTTP 200
+  ✅ Login JWT del usuario de prueba 'directordti' — HTTP 200
+  ✅ Login JWT del usuario de prueba 'admin' — HTTP 200
+
+## 2. Flujo de Especificación Técnica
+  ✅ POST /api/expedientes (PDF) → 202 y evento en Kafka — {'expediente_id': 95, 'oferta_id': None, 'codigo_expediente': 'EXP-2026-5D22BA', 'estado': 'RECIBIDO', 'evento_publicado': True, 'caracteres_extraidos': 402, 'url_stream': '/api/expedientes/95/stream'
+  ✅ Texto del PDF extraído con marcador de página
+  ✅ agent-worker consumió EXPEDIENTE_RECIBIDO de Kafka (paso 'orquestador' en bitácora)
+  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 5, "segundos": 5.067, "llm": "simulado"}
+  ✅ Grafo de especificación ejecutado de principio a fin
+  ✅ Expediente en PENDIENTE_REVISION_DIRECTOR — PENDIENTE_REVISION_DIRECTOR
+  ✅ Código de insumo asignado — 70004
+  ✅ Bitácora íntegra (6 pasos encadenados SHA-256)
+  ✅ SSE /stream transmite un evento por paso — 6 eventos
+  ✅ Firma sin clave del Director rechazada — HTTP 403
+  ✅ Analista de TI firma técnicamente — HTTP 200
+  ✅ Director da el Vo.Bo. y firma — HTTP 200
+  ✅ Descarga del .docx oficial de la especificación — 38865 bytes
+
+## 3. Flujo de Dictamen Técnico
+  ✅ POST /api/ofertas (PDF de 3 páginas) → 202 y evento en Kafka — {'expediente_id': 95, 'oferta_id': 66, 'codigo_expediente': 'EXP-2026-5D22BA', 'estado': 'aprobado', 'evento_publicado': True, 'caracteres_extraidos': 240, 'url_stream': '/api/expedientes/95/stream'}
+  · agent-worker (modo simulado): {"estado_flujo": "PENDIENTE_REVISION_HUMANA", "salida_de_escape": false, "motivo_escape": null, "pasos": 2, "segundos": 2.918, "llm": "simulado"}
+  ✅ Grafo de dictamen ejecutado de principio a fin
+  ✅ Oferta superior calificada SÍ CUMPLE — SI_CUMPLE; ítems ['SUPERA_VALIDO', 'SUPERA_VALIDO', 'SUPERA_VALIDO', 'SUPERA_VALIDO']; páginas [2, 2, 3, 3]
+  ✅ Dictamen sellado en la bitácora
+  ✅ Director aprueba el dictamen — HTTP 200
+  ✅ Descarga del .docx oficial del dictamen — 39014 bytes
+  ✅ Bitácora íntegra tras ambos flujos (14 pasos)
+
+## 4. Modelos registrados en BitacoraGobernanza
+  · modelos: ['simulado/auditor-determinista', 'simulado/principal-determinista'] · tokens: 2702 · latencia total agentes: 1362 ms
+    # 2 agente_orquestador               simulado/principal-determinista        251+8 tok 0.0s 9bfa5071873a572e…
+    # 3 agente_experto_soporte_hardware  simulado/principal-determinista        459+33 tok 0.5s fafa191152021d81…
+    # 4 agente_gestor_insumos            simulado/principal-determinista        249+9 tok 0.1s 848975c1c0005920…
+    # 5 agente_auditor_compras           simulado/auditor-determinista          203+1 tok 0.1s e60fb51a02fbaaa6…
+    # 6 agente_revisor_final             simulado/principal-determinista        334+21 tok 0.1s 3e273c71789a140d…
+    #11 agente_evaluador_ofertas         simulado/principal-determinista, simulado/auditor-determinista 0+0 tok 0.0s 12b9653ec12e87a5…
+    #12 agente_evaluador_ofertas         simulado/principal-determinista, simulado/auditor-determinista 560+37 tok 0.5s 33aed2c6845f31d7…
+    #13 agente_revisor_final             simulado/principal-determinista        516+21 tok 0.1s db88803a873f32e0…
+  ✅ Pasos del modo simulado identificados como 'simulado/...'
+  ✅ Integridad SHA-256 intacta
+
+## 5. Kafka y MLflow
+  ✅ Eventos de avance en Kafka 'eventos-compras-ti' para EXP-2026-5D22BA — 9 eventos; roles ['agente_auditor_compras', 'agente_evaluador_ofertas', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final', 'salida_de_escape']
+  · MLflow run grafo_dictamen-EXP-2026-5D22BA (FINISHED): 1 traza(s); spans de agentes ['agente_evaluador_ofertas', 'agente_revisor_final']
+  · MLflow run grafo_dictamen-EXP-2026-5D22BA (FINISHED): 1 traza(s); spans de agentes ['agente_evaluador_ofertas']
+  · MLflow run grafo_especificacion-EXP-2026-5D22BA (FINISHED): 1 traza(s); spans de agentes ['agente_auditor_compras', 'agente_experto_soporte_hardware', 'agente_gestor_insumos', 'agente_orquestador', 'agente_revisor_final']
+  ✅ Trazas de ambos grafos registradas en MLflow (experimento compras-ti-agentes) — ['grafo_dictamen', 'grafo_especificacion']
+
+## 6. v2 — Base de conocimiento RAG y documento final desde plantilla
+  ✅ Admin sube la plantilla institucional (.md) y queda indexada en la base vectorial — HTTP 201; 1 fragmento(s)
+  ✅ Documento final .docx generado desde la plantilla cargada (firmas + hash de verificación) — HTTP 200; 37575 bytes; plantilla markdown
+  ✅ Documento final .pdf generado desde la plantilla cargada (firmas + hash de verificación) — HTTP 200; 69774 bytes; plantilla markdown
+  ✅ directordti no genera plantillas (permiso plantillas.generar) — HTTP 403
+  ✅ Plantilla de auditoría eliminada y vectores purgados — HTTP 204
+  ✅ Generaciones registradas en la bitácora íntegra — 2 registro(s)
+
+## Resultado: ✅ AUDITORÍA APROBADA

@@ -8,6 +8,7 @@ Comprueba:
      multiagente → SSE → firma del Director → descarga del .docx oficial.
   3. Flujo de Dictamen: carga de una oferta PDF → grafo de evaluación → dictamen sellado → firma → .docx.
   4. Que los eventos de avance estén en Kafka (`eventos-compras-ti`) y las trazas en MLflow.
+  5. v2: plantilla institucional subida a la base RAG (indexada) → documento final .docx y .pdf con firmas.
 
 Si el agent-worker no tiene OPENROUTER_API_KEY, los grafos se ejecutan dentro del contenedor del
 agent-worker con `manage.py ejecutar_flujo_agentes --llm simulado` (agentes deterministas; todo lo demás real).
@@ -152,7 +153,7 @@ def iniciar_sesiones(a: Auditoria, api: str, env: dict[str, str]) -> bool:
     """Login JWT de los usuarios de prueba que intervienen en los flujos (analista_ti y directordti)."""
     password = env.get("USUARIOS_PRUEBA_PASSWORD") or PASSWORD_DEV
     ok = True
-    for rol in ("analista_ti", "directordti"):
+    for rol in ("analista_ti", "directordti", "admin"):
         estado, r = http_json("POST", f"{api}/auth/login", cuerpo=json.dumps({"username": rol, "password": password}).encode(),
                               cabeceras={"Content-Type": "application/json"}, rol="")
         if a.check(estado == 200 and bool((r or {}).get("access_token")), f"Login JWT del usuario de prueba '{rol}'", f"HTTP {estado}"):
@@ -260,6 +261,50 @@ def flujo_dictamen(a: Auditoria, api: str, token: str, con_llm_real: bool, eid: 
     _, b = http_json("GET", f"{api}/expedientes/{eid}/bitacora")
     a.check(b["integridad_bitacora"], f"Bitácora íntegra tras ambos flujos ({len(b['pasos'])} pasos)")
     return str(oid)
+
+
+PLANTILLA_MD = """# FORMATO INSTITUCIONAL (auditoría e2e)
+Expediente {{codigo_expediente}} — {{titulo}}
+
+{{BLOQUE_INSUMO}}
+
+{{TABLA_CARACTERISTICAS}}
+
+{{BLOQUE_FIRMAS}}
+"""
+
+
+def etapa_v2(a: Auditoria, api: str, eid: int) -> None:
+    """v2: ABC RAG con indexación + documento final desde la plantilla institucional (Bloques B y C)."""
+    a.log("\n## 6. v2 — Base de conocimiento RAG y documento final desde plantilla")
+    titulo = f"Plantilla e2e {uuid.uuid4().hex[:6]}"
+    cuerpo, tipo = multipart({"titulo": titulo, "tipo_documento": "plantilla_especificacion", "version": "e2e",
+                              "metadatos": json.dumps({"plantilla_institucional": True})},
+                             ("plantilla.md", PLANTILLA_MD.encode(), "text/markdown"))
+    estado, doc = http_json("POST", f"{api}/rag/documentos", cuerpo=cuerpo, cabeceras={"Content-Type": tipo}, rol="admin")
+    if not a.check(estado == 201 and doc.get("estado_indexacion") == "indexado" and doc.get("total_fragmentos", 0) > 0,
+                   "Admin sube la plantilla institucional (.md) y queda indexada en la base vectorial",
+                   f"HTTP {estado}; {doc.get('total_fragmentos') if isinstance(doc, dict) else doc} fragmento(s)"):
+        return
+    try:
+        for formato, firma in (("docx", b"PK"), ("pdf", b"%PDF")):
+            estado, cab, contenido = http("POST", f"{api}/expedientes/{eid}/generar-documento",
+                                          cuerpo=json.dumps({"formato": formato}).encode(),
+                                          cabeceras={"Content-Type": "application/json"})
+            a.check(estado == 200 and contenido[:len(firma)] == firma and cab.get("X-Plantilla-Id") == str(doc["id"])
+                    and len(cab.get("X-Hash-Verificacion", "")) == 64,
+                    f"Documento final .{formato} generado desde la plantilla cargada (firmas + hash de verificación)",
+                    f"HTTP {estado}; {len(contenido)} bytes; plantilla {cab.get('X-Plantilla-Origen')}")
+        estado, _ = http_json("POST", f"{api}/expedientes/{eid}/generar-documento", cuerpo=b"{}",
+                              cabeceras={"Content-Type": "application/json"}, rol="directordti")
+        a.check(estado == 403, "directordti no genera plantillas (permiso plantillas.generar)", f"HTTP {estado}")
+    finally:
+        estado, _, _ = http("DELETE", f"{api}/rag/documentos/{doc['id']}?definitivo=true", rol="admin")
+        a.check(estado == 204, "Plantilla de auditoría eliminada y vectores purgados", f"HTTP {estado}")
+    _, b = http_json("GET", f"{api}/expedientes/{eid}/bitacora")
+    generados = [p for p in b["pasos"] if p["fase"] == "generacion_documento"]
+    a.check(b["integridad_bitacora"] and len(generados) == 2, "Generaciones registradas en la bitácora íntegra",
+            f"{len(generados)} registro(s)")
 
 
 def modelos_esperados(env: dict[str, str]) -> tuple[str, str]:
@@ -375,6 +420,7 @@ def main() -> int:
         flujo_dictamen(a, api, token, con_llm_real, eid)
         etapa_modelos(a, api, eid, con_llm_real, env)
         etapa_observabilidad(a, codigo)
+        etapa_v2(a, api, eid)
     a.log(f"\n## Resultado: {'✅ AUDITORÍA APROBADA' if a.fallos == 0 else f'❌ {a.fallos} comprobación(es) fallida(s)'}")
     if args.salida:
         Path(args.salida).write_text("\n".join(a.lineas) + "\n", encoding="utf-8")

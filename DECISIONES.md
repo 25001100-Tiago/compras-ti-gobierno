@@ -197,8 +197,32 @@ inventarlo. La tasa de resolución automática se reporta como métrica aparte e
 - La baja por defecto es lógica (conserva el registro citado por expedientes anteriores); `?definitivo=true` borra.
 - `PUT` multipart requiere `ninja.compatibility.files.fix_request_files_middleware`.
 
+## v2 · Bloque C
+
+### D-26 · Documento final desde la plantilla institucional
+- La plantilla se toma de la base RAG (no de una tabla nueva): activa, indexada, del tipo pedido, DOCX o Markdown
+  y marcada `plantilla_institucional` o con marcadores `{{…}}`; gana la marcada y, entre iguales, la más reciente.
+  Sin plantilla cargada se usa la integrada (el documento siempre puede emitirse) y la respuesta lo indica.
+- DOCX se llena en el propio archivo (conserva estilos, encabezado y pie institucionales); Markdown se convierte.
+  El PDF se genera con PyMuPDF (`Story`, HTML→PDF), ya incluido en las dependencias: sin LibreOffice.
+- Solo datos aprobados: Firma Técnica (registro `firma_tecnica` del `analista_ti`) y Vo.Bo. posterior del
+  `directordti` en la bitácora, bitácora íntegra, código de insumo si es obligatorio y justificación aprobada.
+  El hash de verificación es el registro del Vo.Bo. (o el sello del dictamen), que cubre toda la cadena previa.
+- Las firmas van siempre al pie aunque la plantilla ubique `{{BLOQUE_FIRMAS}}` en otro lugar; los bloques
+  obligatorios que la plantilla no ubica se agregan al final. Un marcador desconocido queda vacío y se reporta
+  en `advertencias` (no se inventan datos).
+- El anexo de Justificación Técnica es la única sección que puede nombrar la marca (es su propósito) y declara que
+  no forma parte de los requisitos; el resto del documento (incluida la plantilla) pasa el control anti-sesgo
+  estricto o no se emite.
+- Generar un documento es una acción humana trazable: se registra en la bitácora con el SHA-256 del archivo.
+
+### D-27 · Frontend por permisos
+- La navegación y los botones dependen de los permisos del JWT (`/api/auth/login`); la API sigue siendo la
+  autoridad. La antigua "Bandeja del Director" se sustituye por "Expedientes y firmas": la especificación usa el
+  flujo `/firmar` → `/visto-bueno`; los dictámenes siguen con `revision-director` + clave del Director.
+- La descarga de la plantilla final usa `fetch` + Blob (POST con cabecera `Authorization`), sin token en la URL.
+
 ## Pendientes conocidos
-- Frontend: pantallas para el anexo de Justificación Técnica y el ABC RAG (la API ya está disponible).
 - **Saldo en OpenRouter**: la cuenta tiene `total_credits = 0` (el tope de USD 100 de la key es un límite de gasto, no
   saldo). Con créditos: `pytest -m openrouter`, `evaluar_calidad_mlflow.py --llm openrouter` y
   `auditoria_e2e.py --llm openrouter`.

@@ -1,24 +1,33 @@
-import { useEffect, useState } from "react";
-import { EVENTO_SESION_EXPIRADA, api, cerrarSesion, sesionActual } from "./api";
-import { BandejaDirector } from "./pantallas/BandejaDirector";
+import { useEffect, useMemo, useState } from "react";
+import { EVENTO_SESION_EXPIRADA, api, cerrarSesion, sesionActual, tienePermiso } from "./api";
+import { BaseConocimiento } from "./pantallas/BaseConocimiento";
+import { CatalogoInsumos } from "./pantallas/CatalogoInsumos";
+import { Expedientes } from "./pantallas/Expedientes";
 import { InicioSesion } from "./pantallas/InicioSesion";
 import { MonitorMultiagente } from "./pantallas/MonitorMultiagente";
 import { NuevoProceso } from "./pantallas/NuevoProceso";
+import { UsuariosRoles } from "./pantallas/UsuariosRoles";
 
-type Pantalla = "nuevo" | "monitor" | "bandeja";
+type Pantalla = "nuevo" | "monitor" | "expedientes" | "rag" | "insumos" | "usuarios";
 
-const PANTALLAS: { id: Pantalla; numero: number; titulo: string }[] = [
-  { id: "nuevo", numero: 1, titulo: "Nuevo proceso" },
-  { id: "monitor", numero: 2, titulo: "Monitor multiagente" },
-  { id: "bandeja", numero: 3, titulo: "Revisión y firma del Director" },
+/** Navegación visual por permisos del rol (la API sigue validando cada acción). */
+const PANTALLAS: { id: Pantalla; titulo: string; permisos: string[] }[] = [
+  { id: "nuevo", titulo: "Nuevo proceso", permisos: ["expedientes.crear"] },
+  { id: "monitor", titulo: "Monitor multiagente", permisos: ["expedientes.ver_todos", "expedientes.ver_propios"] },
+  { id: "expedientes", titulo: "Expedientes y firmas", permisos: ["expedientes.ver_todos", "expedientes.ver_propios"] },
+  { id: "rag", titulo: "Base de conocimiento", permisos: ["rag.gestionar"] },
+  { id: "insumos", titulo: "Catálogo de insumos", permisos: ["insumos.gestionar"] },
+  { id: "usuarios", titulo: "Usuarios y roles", permisos: ["usuarios.gestionar", "roles.gestionar"] },
 ];
 
 export default function App() {
-  const [pantalla, setPantalla] = useState<Pantalla>("nuevo");
+  const [sesion, setSesion] = useState(sesionActual);
+  const visibles = useMemo(() => (sesion ? PANTALLAS.filter((p) => tienePermiso(...p.permisos)) : []), [sesion]);
+  const [pantalla, setPantalla] = useState<Pantalla | null>(null);
   const [expedienteId, setExpedienteId] = useState<number | null>(null);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
-  const [sesion, setSesion] = useState(sesionActual);
   const [aviso, setAviso] = useState<string | null>(null);
+  const actual = visibles.find((p) => p.id === pantalla)?.id ?? visibles[0]?.id ?? null;
 
   useEffect(() => {
     api.salud().then(() => setBackendOk(true)).catch(() => setBackendOk(false));
@@ -36,6 +45,7 @@ export default function App() {
   const salir = () => {
     cerrarSesion();
     setSesion(null);
+    setPantalla(null);
     setAviso(null);
   };
 
@@ -52,6 +62,7 @@ export default function App() {
             {sesion && (
               <span>
                 {sesion.usuario.nombre_completo} · <span className="font-semibold">{sesion.usuario.rol_nombre}</span>
+                <code className="ml-1 rounded bg-blue-900 px-1.5 py-0.5 text-[10px]">{sesion.usuario.rol}</code>
                 <button onClick={salir} className="ml-3 underline hover:text-white">Cerrar sesión</button>
               </span>
             )}
@@ -61,40 +72,37 @@ export default function App() {
             </span>
           </div>
         </div>
-        {sesion && <nav className="mx-auto flex max-w-7xl gap-1 px-6" aria-label="Pantallas">
-          {PANTALLAS.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => setPantalla(p.id)}
-              aria-current={pantalla === p.id ? "page" : undefined}
-              className={`rounded-t-md px-4 py-2.5 text-sm font-medium transition ${
-                pantalla === p.id ? "bg-slate-100 text-blue-950" : "text-sky-100 hover:bg-blue-900"
-              }`}
-            >
-              <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-400/20 text-xs">{p.numero}</span>
-              {p.titulo}
-            </button>
-          ))}
-        </nav>}
+        {sesion && (
+          <nav className="mx-auto flex max-w-7xl flex-wrap gap-1 px-6" aria-label="Pantallas">
+            {visibles.map((p) => (
+              <button key={p.id} onClick={() => setPantalla(p.id)} aria-current={actual === p.id ? "page" : undefined}
+                className={`rounded-t-md px-4 py-2.5 text-sm font-medium transition ${
+                  actual === p.id ? "bg-slate-100 text-blue-950" : "text-sky-100 hover:bg-blue-900"}`}>
+                {p.titulo}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-8">
         {!sesion && <InicioSesion aviso={aviso} alIniciar={() => { setSesion(sesionActual()); setAviso(null); }} />}
-        {sesion && pantalla === "nuevo" && (
-          <NuevoProceso
-            alCrear={(id) => {
-              setExpedienteId(id);
-              setPantalla("monitor");
-            }}
-          />
+        {sesion && actual === null && (
+          <p className="text-sm text-slate-600">Su rol no tiene pantallas asignadas. Contacte al administrador.</p>
         )}
-        {sesion && pantalla === "monitor" && <MonitorMultiagente expedienteId={expedienteId} alSeleccionar={setExpedienteId} />}
-        {sesion && pantalla === "bandeja" && <BandejaDirector expedienteInicial={expedienteId} />}
+        {sesion && actual === "nuevo" && (
+          <NuevoProceso alCrear={(id) => { setExpedienteId(id); setPantalla("monitor"); }} />
+        )}
+        {sesion && actual === "monitor" && <MonitorMultiagente expedienteId={expedienteId} alSeleccionar={setExpedienteId} />}
+        {sesion && actual === "expedientes" && <Expedientes expedienteInicial={expedienteId} />}
+        {sesion && actual === "rag" && <BaseConocimiento />}
+        {sesion && actual === "insumos" && <CatalogoInsumos />}
+        {sesion && actual === "usuarios" && <UsuariosRoles />}
       </main>
 
       <footer className="mx-auto max-w-7xl px-6 pb-8 text-xs text-slate-500">
-        Los agentes de IA producen borradores; todo documento oficial requiere revisión y firma del Director de TI.
-        Cada paso queda registrado en una bitácora encadenada con SHA-256.
+        Los agentes de IA producen borradores; todo documento oficial requiere la Firma Técnica del analista de TI y el
+        Visto Bueno del Director de TI. Cada paso queda registrado en una bitácora encadenada con SHA-256.
       </footer>
     </div>
   );

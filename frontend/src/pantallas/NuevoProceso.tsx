@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type ExpedienteResumen, type ProcesoCreado } from "../api";
+import { api, tienePermiso, type ExpedienteResumen, type ProcesoCreado } from "../api";
 import { Alerta, Boton, Campo, Tarjeta, claseCampo } from "../componentes/ui";
 
 type Accion = "especificacion" | "dictamen";
@@ -18,6 +18,8 @@ const ACCIONES: { valor: Accion; titulo: string; detalle: string }[] = [
 ];
 
 export function NuevoProceso({ alCrear }: { alCrear: (expedienteId: number) => void }) {
+  // El solicitante solo carga oficios; las ofertas las procesa el analista de TI.
+  const acciones = ACCIONES.filter((a) => a.valor === "especificacion" || tienePermiso("expedientes.procesar"));
   const [accion, setAccion] = useState<Accion>("especificacion");
   const [archivo, setArchivo] = useState<File | null>(null);
   const [texto, setTexto] = useState("");
@@ -75,7 +77,7 @@ export function NuevoProceso({ alCrear }: { alCrear: (expedienteId: number) => v
       <div className="space-y-6">
         <Tarjeta titulo="1. Seleccione la acción">
           <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Acción">
-            {ACCIONES.map((a) => (
+            {acciones.map((a) => (
               <button
                 type="button"
                 role="radio"
@@ -137,7 +139,7 @@ export function NuevoProceso({ alCrear }: { alCrear: (expedienteId: number) => v
               </Campo>
             ) : (
               <>
-                <Campo etiqueta="Especificación aprobada" ayuda="Solo expedientes firmados por el Director de TI.">
+                <Campo etiqueta="Especificación aprobada" ayuda="Solo expedientes con Firma Técnica y Visto Bueno del Director de TI.">
                   <select required className={claseCampo} value={expedienteId} onChange={(e) => setExpedienteId(e.target.value)}>
                     <option value="">Seleccione…</option>
                     {aprobados.map((x) => (

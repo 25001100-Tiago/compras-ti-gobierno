@@ -21,6 +21,7 @@ export const FASES: FaseUI[] = [
     agentes: [
       { rol: "orquestador", nombre: "Recepción (Kafka)" },
       { rol: "agente_orquestador", nombre: "Agente Orquestador" },
+      { rol: "agente_justificacion_tecnica", nombre: "Justificación Técnica (marcas)" },
     ],
   },
   {
@@ -48,8 +49,9 @@ export const FASES: FaseUI[] = [
   {
     numero: 4,
     titulo: "Documento Final",
-    descripcion: "Revisión humana y firma del Director de TI",
+    descripcion: "Firma técnica del analista y Visto Bueno del Director de TI",
     agentes: [
+      { rol: "analista_ti", nombre: "Analista de TI (firma técnica)" },
       { rol: "director_ti", nombre: "Director de TI" },
       { rol: "salida_de_escape", nombre: "Salida de Escape" },
     ],
@@ -95,4 +97,38 @@ export const AREA: Record<string, string> = {
   soporte_hardware: "Soporte y hardware",
 };
 
-export const hashCorto = (hash: string) => (hash ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : "—");
+export const CATEGORIA: Record<string, string> = {
+  equipo_computo: "Equipo de cómputo",
+  accesorios: "Accesorios",
+  software_licencias: "Software y licencias",
+  desarrollo_servicios: "Desarrollo y servicios",
+};
+
+/** Regla condicional del código de insumo (CLAUDE.md, regla 5). */
+export const codigoObligatorio = (categoria: string) => !["software_licencias", "desarrollo_servicios"].includes(categoria);
+
+export const TIPO_DOCUMENTO_RAG: Record<string, string> = {
+  normativa: "Normativa",
+  plantilla_especificacion: "Plantilla de especificación",
+  plantilla_dictamen: "Plantilla de dictamen",
+  guia_tecnica: "Guía técnica",
+};
+
+export const ESTILO_INDEXACION: Record<string, string> = {
+  indexado: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  pendiente: "bg-amber-50 text-amber-800 ring-amber-200",
+  error: "bg-red-50 text-red-800 ring-red-200",
+  purgado: "bg-slate-100 text-slate-600 ring-slate-200",
+};
+
+export const CATEGORIA_MOTIVO: Record<string, string> = {
+  compatibilidad: "Compatibilidad / integración con la plataforma existente",
+  continuidad_operativa: "Continuidad operativa",
+  estandarizacion_seguridad: "Estandarización de seguridad",
+  otro: "Otro motivo técnico",
+};
+
+export const fechaCorta = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString("es-GT", { dateStyle: "short", timeStyle: "short" }) : "—";
+
+export const hashCorto =(hash: string) => (hash ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : "—");

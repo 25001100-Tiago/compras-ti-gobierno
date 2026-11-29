@@ -130,6 +130,26 @@ utilizable hasta que el admin la asigne. **Cámbiela antes de exponer el sistema
 si el vocabulario no es concluyente). Hardware ⇒ código obligatorio (sin código confiable: Salida de Escape).
 Software y servicios ⇒ se busca un código aplicable, pero su ausencia no bloquea el flujo ni la firma.
 
+## v2 · Bloque C — Documento final desde la plantilla institucional y frontend completo
+
+`POST /api/expedientes/{id}/generar-documento` `{formato: "docx"|"pdf", tipo: "especificacion"|"dictamen", oferta_id?}`
+(permiso `plantillas.generar`, rol `analista_ti`) toma la plantilla institucional activa de la Base de Conocimiento
+(`plantilla_especificacion` / `plantilla_dictamen`, DOCX o Markdown, con `metadatos.plantilla_institucional = true`
+o marcadores `{{…}}`; sin plantilla cargada usa la integrada) y la llena con los datos **aprobados** (requiere Firma
+Técnica + Vo.Bo.). Marcadores en línea: `{{codigo_expediente}}`, `{{titulo}}`, `{{unidad_requirente}}`,
+`{{fecha_emision}}`, `{{codigo_insumo}}`, `{{garantia}}`… Bloques en párrafo propio: `{{TABLA_CARACTERISTICAS}}`,
+`{{BLOQUE_INSUMO}}` (o "No aplica" si la categoría lo hace opcional), `{{SLAS}}`, `{{ANEXO_JUSTIFICACION}}`,
+`{{TABLA_EVALUACION}}`, `{{RESULTADO_DICTAMEN}}` y `{{BLOQUE_FIRMAS}}` (siempre al pie: nombre, rol y fecha de la
+Firma Técnica y del Vo.Bo., más el hash de verificación de la bitácora). Fuera del anexo de justificación, el
+documento no puede nombrar marcas (409). Cada generación queda en la bitácora con el SHA-256 del archivo
+(cabeceras `X-Hash-Verificacion`, `X-Hash-Documento`, `X-Plantilla-Id`).
+
+El frontend muestra solo las pantallas que el rol permite: **Nuevo proceso** (solicitante, analista), **Monitor**,
+**Expedientes y firmas** (sugerencias de código de insumo con indicador obligatorio/opcional, panel de
+Justificación Técnica con segregación, *Firmar Expediente*, *Dar Visto Bueno* / *Devolver con observaciones*,
+*Descargar Plantilla Final*), **Base de conocimiento** (admin), **Catálogo de insumos** (admin, analista) y
+**Usuarios y roles** (admin).
+
 ## v2 · Bloque B — Justificación Técnica de marcas y ABC vectorial RAG
 
 **Marcas en el oficio.** El oficio puede pedir, p. ej., "licencias Microsoft 365 E5" o "switches compatibles con la
