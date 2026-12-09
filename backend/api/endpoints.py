@@ -7,6 +7,7 @@ Rutas (prefijo ``/api``):
 - ``POST /ofertas``                                  oferta de proveedor sobre especificación aprobada → flujo de Dictamen
 - ``GET  /expedientes`` · ``GET /expedientes/{id}``  consulta (``?bandeja=true`` = pendientes del Director)
 - ``GET  /expedientes/{id}/bitacora``                bitácora con hashes SHA-256 e integridad
+- ``GET  /expedientes/{id}/bitacora/exportar``       exportación de la cadena SHA-256 (auditor, admin; json|txt)
 - ``GET  /expedientes/{id}/stream``                  Server-Sent Events: paso de cada agente en vivo
 - ``POST /expedientes/{id}/revision-director``       dictámenes y solicitudes de corrección (JWT ``directordti`` +
                                                      cabecera X-Director-Token); aprobar la especificación
@@ -46,10 +47,11 @@ from core.eventos import (
     EVENTO_EVALUAR_OFERTA, EVENTO_EXPEDIENTE_RECIBIDO, EVENTO_GENERAR_ESPECIFICACION, publicar_evento,
 )
 from core.models import (
-    BitacoraGobernanza, CatalogoInsumo, EvaluacionOferta, ExpedienteCompra, Usuario, hash_borrador_especificacion,
+    HASH_GENESIS, BitacoraGobernanza, CatalogoInsumo, EvaluacionOferta, ExpedienteCompra, Usuario, _json_canonico,
+    calcular_hash_bitacora, hash_borrador_especificacion,
     motivo_justificacion_no_aprobada, motivo_sin_firma_tecnica, registrar_paso_bitacora,
 )
-from core.rbac import ROL_ANALISTA, ROL_DIRECTOR, auth_jwt, auth_jwt_query, exigir_permiso, exigir_rol
+from core.rbac import ROL_ADMIN, ROL_ANALISTA, ROL_AUDITOR, ROL_DIRECTOR, auth_jwt, auth_jwt_query, exigir_permiso, exigir_rol
 
 logger = logging.getLogger(__name__)
 router = Router(tags=["expedientes"], auth=auth_jwt)
@@ -340,6 +342,77 @@ def bitacora_expediente(request, expediente_id: int):
     return {"expediente_id": expediente_id,
             "integridad_bitacora": BitacoraGobernanza.verificar_integridad_expediente(expediente_id),
             "pasos": [_paso(r) for r in registros]}
+
+
+@router.get("/expedientes/{expediente_id}/bitacora/exportar", tags=["auditoría"])
+def exportar_bitacora(request, expediente_id: int, formato: Literal["json", "txt"] = "json"):
+    """Exporta la cadena SHA-256 completa del expediente para auditoría (roles ``auditor`` y ``admin``).
+
+    Cada registro incluye ``usuario``, ``rol``, ``accion``, ``hash_contenido`` (SHA-256 del contenido sellado),
+    ``hash_anterior``, ``hash_actual`` e ``integridad_valida`` (enlace con el registro previo + hash recalculado).
+    ``formato=json`` (defecto) o ``formato=txt`` (acta legible). Es una consulta: no escribe en la bitácora.
+    """
+    usuario = request.auth
+    if usuario.rol.codigo not in (ROL_AUDITOR, ROL_ADMIN):
+        raise HttpError(403, "Solo los roles 'auditor' y 'admin' pueden exportar la bitácora.")
+    expediente = get_object_or_404(ExpedienteCompra, pk=expediente_id)
+    registros = BitacoraGobernanza.objects.filter(expediente_id=expediente_id).select_related("usuario").order_by(
+        "paso_numero", "id")
+    cadena, esperado = [], HASH_GENESIS
+    for r in registros:
+        recalculado = calcular_hash_bitacora(r.hash_previo, r.expediente_id, r.agente_rol, r.salida_estructurada)
+        cadena.append({
+            "paso_numero": r.paso_numero, "fecha": r.creado_en.isoformat(),
+            "agente_rol": r.agente_rol, "fase": r.fase,
+            "usuario": r.usuario.username if r.usuario_id else None,
+            "rol": r.rol_usuario or None,
+            "accion": r.accion or r.fase,
+            "modelo_llm": r.modelo_llm,
+            "hash_contenido": hashlib.sha256(_json_canonico(r.salida_estructurada).encode("utf-8")).hexdigest(),
+            "hash_anterior": r.hash_previo,
+            "hash_actual": r.hash_actual,
+            "integridad_valida": r.hash_previo == esperado and recalculado == r.hash_actual,
+        })
+        esperado = r.hash_actual
+    datos = {
+        "expediente_id": expediente.pk, "codigo_expediente": expediente.codigo_expediente,
+        "estado": expediente.estado, "unidad_requirente": expediente.unidad_requirente,
+        "exportado_en": timezone.now().isoformat(), "exportado_por": usuario.username,
+        "rol_exportador": usuario.rol.codigo,
+        "algoritmo": "SHA-256(hash_anterior + expediente_id + agente_rol + json_canonico(salida_estructurada))",
+        "hash_genesis": HASH_GENESIS, "total_registros": len(cadena),
+        "hash_final": cadena[-1]["hash_actual"] if cadena else HASH_GENESIS,
+        "integridad_valida": BitacoraGobernanza.verificar_integridad_expediente(expediente.pk),
+        "cadena": cadena,
+    }
+    if formato == "txt":
+        lineas = [
+            "BITÁCORA DE GOBERNANZA — CADENA SHA-256",
+            f"Expediente: {datos['codigo_expediente']} (id {datos['expediente_id']}) · Estado: {datos['estado']}",
+            f"Unidad requirente: {datos['unidad_requirente']}",
+            f"Exportado: {datos['exportado_en']} por {datos['exportado_por']} ({datos['rol_exportador']})",
+            f"Algoritmo: {datos['algoritmo']}",
+            f"Registros: {datos['total_registros']} · Integridad de la cadena: "
+            f"{'VÁLIDA' if datos['integridad_valida'] else 'ALTERADA'}",
+            f"Hash final: {datos['hash_final']}", "=" * 100,
+        ]
+        for c in cadena:
+            lineas += [
+                f"Paso {c['paso_numero']} · {c['fecha']} · {c['agente_rol']} · fase {c['fase']}",
+                f"  usuario: {c['usuario'] or '— (agente)'} · rol: {c['rol'] or '—'} · accion: {c['accion']}",
+                f"  hash_contenido: {c['hash_contenido']}",
+                f"  hash_anterior:  {c['hash_anterior']}",
+                f"  hash_actual:    {c['hash_actual']}",
+                f"  integridad_valida: {'SÍ' if c['integridad_valida'] else 'NO'}", "-" * 100,
+            ]
+        cuerpo, tipo = "\n".join(lineas) + "\n", "text/plain; charset=utf-8"
+    else:
+        cuerpo, tipo = json.dumps(datos, ensure_ascii=False, indent=2), "application/json; charset=utf-8"
+    respuesta = HttpResponse(cuerpo, content_type=tipo)
+    respuesta["Content-Disposition"] = f'attachment; filename="bitacora_{expediente.codigo_expediente}.{formato}"'
+    respuesta["X-Integridad-Bitacora"] = "valida" if datos["integridad_valida"] else "alterada"
+    respuesta["Access-Control-Expose-Headers"] = "Content-Disposition, X-Integridad-Bitacora"
+    return respuesta
 
 
 def _sse(evento: str, datos: Any, id_evento: int | None = None) -> str:

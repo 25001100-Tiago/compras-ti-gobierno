@@ -1,0 +1,19 @@
+ Container compras-ti-gobierno-db-1 Running 
+ Container compras-ti-gobierno-backend-run-98d578893b3b Creating 
+ Container compras-ti-gobierno-backend-run-98d578893b3b Created 
+Operations to perform:
+  Apply all migrations: admin, auth, contenttypes, core, sessions
+Running migrations:
+  No migrations to apply.
+RBAC: 0 roles y 0 usuarios de prueba creados (total 5 roles, 5 usuarios).
+Insumos: 0 creados, 26 actualizados (total 26). Precedentes RAG: 0 creados, 8 actualizados (total 8).
+...................................................sss.................. [ 30%]
+........................................................................ [ 61%]
+........................................................................ [ 92%]
+.................                                                        [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_flujo_multiagente.py:525: prueba con LLM real: ejecutar con -m llm_real
+SKIPPED [1] tests/test_flujo_multiagente.py:537: prueba con LLM real: ejecutar con -m llm_real
+SKIPPED [1] tests/test_flujo_multiagente.py:548: prueba con LLM real: ejecutar con -m llm_real
+230 passed, 3 skipped in 58.31s
+EXIT 0

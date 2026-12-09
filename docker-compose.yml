@@ -11,9 +11,11 @@ x-python-env: &python-env
   KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
   MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-  MODELO_PRINCIPAL: ${MODELO_PRINCIPAL:-anthropic/claude-sonnet-5.5}
+  MODELO_PRINCIPAL: ${MODELO_PRINCIPAL:-deepseek/deepseek-chat}
   MODELO_AUDITOR: ${MODELO_AUDITOR:-openai/gpt-4o-mini}
   LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
+  # Precios de referencia (USD por millón de tokens) para el costo estimado de las trazas MLflow; opcional.
+  LLM_PRECIOS_USD_POR_MILLON: ${LLM_PRECIOS_USD_POR_MILLON:-}
   # Proveedor de LLM: openrouter (API key) o claude-cli (puente local scripts/claude_cli_proxy.py en el host)
   LLM_PROVIDER: ${LLM_PROVIDER:-openrouter}
   OPENAI_API_BASE: ${OPENAI_API_BASE:-http://host.docker.internal:8085/v1}

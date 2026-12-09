@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import operator
+import time
 from dataclasses import dataclass
 from typing import Annotated, Any, Callable, Literal, Optional, TypedDict
 
@@ -13,7 +14,7 @@ from core.models import BitacoraGobernanza, EvaluacionOferta, ExpedienteCompra
 
 from . import prompts
 from .esquemas import DecisionDirector, ResumenRevisorFinal, RevisionFinalLLM
-from .infraestructura import ContextoNodo, CorridaMLflow, Dependencias, instrumentar
+from .infraestructura import ContextoNodo, CorridaMLflow, Dependencias, instrumentar, registrar_traza_expediente
 
 ESTADO_PENDIENTE = "PENDIENTE_REVISION_HUMANA"
 ESTADO_ESCAPE = "ESCAPE_HUMANO"
@@ -233,8 +234,11 @@ def ejecutar(grafo_compilado, estado_inicial: dict, *, nombre: str, thread_id: s
              etiquetas: dict[str, str]) -> EjecucionGrafo:
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 40,
               "run_name": nombre, "tags": [nombre], "metadata": etiquetas}
+    inicio = time.perf_counter()
     with CorridaMLflow(f"{nombre}-{etiquetas.get('codigo_expediente', '')}", {"grafo": nombre, **etiquetas}) as corrida:
         estado = grafo_compilado.invoke(estado_inicial, config)
+        # Observabilidad (modelo, latencia, tokens/costo estimado, anti-sesgo): protegida, nunca rompe la solicitud.
+        registrar_traza_expediente(corrida, estado_inicial, estado, int((time.perf_counter() - inicio) * 1000))
         corrida.registrar(
             {"estado_flujo": estado.get("estado_flujo"), "salida_de_escape": estado.get("salida_de_escape", False),
              "motivo_escape": estado.get("motivo_escape") or ""},

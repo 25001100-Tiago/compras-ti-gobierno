@@ -4,6 +4,47 @@ Sistema multiagente para redactar **Especificaciones Técnicas** sin marcas y em
 Técnicos** binarios ("SÍ CUMPLE" / "NO CUMPLE") en un Departamento de TI Gubernamental de Guatemala,
 con trazabilidad SHA-256 encadenada y firma obligatoria del Director de TI.
 
+## 🚀 Inicio rápido en 1 comando
+
+Requisitos: Docker (con Compose) y una clave de [OpenRouter](https://openrouter.ai/keys).
+
+```bash
+cp .env.example .env            # 1) colocar la clave en OPENROUTER_API_KEY=  (LLM_PROVIDER=openrouter ya viene por defecto)
+docker compose up -d --build    # 2) levanta los 7 servicios; migra y siembra roles, usuarios, insumos y RAG
+```
+
+Abra el frontend en **http://localhost:5173** e inicie sesión con cualquiera de los 5 usuarios de prueba
+(usuario = código del rol; contraseña de desarrollo **`Pruebas.ComprasTI.2026`**, válida con `DJANGO_DEBUG=1` y
+`USUARIOS_PRUEBA_PASSWORD` vacía):
+
+| Usuario | Rol | Qué puede hacer |
+|---|---|---|
+| `admin` | Administrador | Usuarios y roles, base de conocimiento (RAG), catálogo de insumos, exportar bitácora |
+| `analista_ti` | Analista de TI | Crea y procesa expedientes, insumos, justificación técnica, **firma técnica** |
+| `directordti` | Director(a) de TI | **Visto Bueno** o devolución; dictámenes; aprueba justificaciones |
+| `auditor` | Auditor | Consulta, verificación SHA-256 y **Exportar Bitácora** |
+| `solicitante` | Solicitante | Carga oficios y consulta solo los propios |
+
+Datos de la demostración en vivo (idempotente): plantilla institucional `.docx` activa + 2 expedientes
+(flujo normal con marca justificada y escalamiento por Salida de Escape):
+
+```bash
+docker compose exec backend python scripts/cargar_demo_pitch.py --esperar 300
+```
+
+| Qué | Dónde |
+|---|---|
+| Frontend | `http://localhost:5173` |
+| API / OpenAPI | `http://localhost:8000/api/docs` |
+| MLflow (trazas, latencia, tokens, costo estimado, anti-sesgo) | `http://localhost:5000` |
+| Exportar bitácora SHA-256 (auditor, admin) | `GET /api/expedientes/{id}/bitacora/exportar?formato=json\|txt` |
+| Benchmark de 12 casos × 2 modelos | `docker compose run --rm backend python scripts/benchmark_modelos.py [--limite N]` → `docs/evidencia/impacto_medido_12_casos.md` |
+
+> Sin `OPENROUTER_API_KEY` el stack levanta igual, pero los agentes no llaman a ningún LLM y cada expediente
+> escala a revisión humana (Salida de Escape). MLflow es opcional en ejecución: si está apagado, las solicitudes
+> continúan y solo se pierden las trazas (la bitácora SHA-256 sigue siendo la fuente de verdad).
+> Licencia: [MIT](LICENSE).
+
 - `CLAUDE.md` — arquitectura, reglas de gobernanza y convenciones (fuente de verdad para agentes).
 - `DECISIONES.md` — registro de decisiones técnicas y pendientes conocidos.
 - `docs/evidencia/` — salidas de pruebas, verificaciones en vivo y `metricas_exito.md`.
@@ -18,7 +59,8 @@ con trazabilidad SHA-256 encadenada y firma obligatoria del Director de TI.
 
 ## Proveedor de LLM: Claude Code local (`claude-cli`) u OpenRouter
 
-Por defecto (`LLM_PROVIDER=claude-cli`) los agentes usan la sesión autenticada de **Claude Code** del equipo a
+El proveedor por defecto es OpenRouter (`LLM_PROVIDER=openrouter`). Como alternativa de desarrollo
+(`LLM_PROVIDER=claude-cli`) los agentes usan la sesión autenticada de **Claude Code** del equipo a
 través de un puente local compatible con la API de OpenAI, que traduce cada llamada a `claude -p`:
 
 ```bash
@@ -41,7 +83,7 @@ y `OPENROUTER_API_KEY` con saldo.
 > en el equipo del desarrollador. Para un despliegue institucional use una API key (OpenRouter o la API de
 > Anthropic) bajo las condiciones comerciales correspondientes (ver DECISIONES D-19).
 
-## Inicio rápido
+## Inicio rápido (detallado)
 
 ```bash
 cp .env.example .env            # ajustar CLAUDE_PROXY_TOKEN (o OPENROUTER_API_KEY), DIRECTOR_TOKEN y *_HOST_PORT

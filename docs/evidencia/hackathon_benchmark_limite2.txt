@@ -1,0 +1,60 @@
+# benchmark_modelos.py --limite 2 (OpenRouter real)
+ Container compras-ti-gobierno-db-1 Running 
+ Container compras-ti-gobierno-db-1 Waiting 
+ Container compras-ti-gobierno-db-1 Healthy 
+ Container compras-ti-gobierno-backend-run-6b13aa41c7c3 Creating 
+ Container compras-ti-gobierno-backend-run-6b13aa41c7c3 Created 
+Benchmark BM-12091720-092F: modelos=['deepseek/deepseek-chat', 'openai/gpt-4o-mini'] casos=2/12 mcp=http://mcp-server:8765/mcp
+2026/12/09 17:20:16 INFO mlflow.tracking.fluent: Experiment with name 'compras-ti-benchmark' does not exist. Creating a new experiment.
+🏃 View run grafo_especificacion-BM-12091720-092F-M1-B01 at: http://mlflow:5000/#/experiments/3/runs/300c3eca0c9e4fd9b4e5412332260d31
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+  deepseek/deepseek-chat       B01 hardware             PENDIENTE_REVISION_HUMANA    16.2s tokens=  6190 costo=$0.0023 codigo=70003 OK
+🏃 View run B01-deepseek/deepseek-chat at: http://mlflow:5000/#/experiments/3/runs/8a1d9294df2e4cff94e3632efa18f618
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+🏃 View run grafo_especificacion-BM-12091720-092F-M1-B02 at: http://mlflow:5000/#/experiments/3/runs/3b9983df1b47484f8d63a8623ee9b12d
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+  deepseek/deepseek-chat       B02 software_con_marca   PENDIENTE_REVISION_HUMANA    23.3s tokens=  7861 costo=$0.0029 codigo=73001 OK
+🏃 View run B02-deepseek/deepseek-chat at: http://mlflow:5000/#/experiments/3/runs/d3ddf73ac70043d68bfe664d1c27f11d
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+🏃 View run principal=deepseek/deepseek-chat at: http://mlflow:5000/#/experiments/3/runs/60854edf304c43dcb58814f6e42c0756
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+🏃 View run grafo_especificacion-BM-12091720-092F-M2-B01 at: http://mlflow:5000/#/experiments/3/runs/8c029410f16a4b71822148e3a82c1156
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+  openai/gpt-4o-mini           B01 hardware             ESCAPE_HUMANO                11.0s tokens=  4622 costo=$0.0011 codigo=70003 REVISAR
+🏃 View run B01-openai/gpt-4o-mini at: http://mlflow:5000/#/experiments/3/runs/a827724e95904557830eaa1ebc450e6e
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+🏃 View run grafo_especificacion-BM-12091720-092F-M2-B02 at: http://mlflow:5000/#/experiments/3/runs/f1987cd7413040c2bee794f9b895551a
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+  openai/gpt-4o-mini           B02 software_con_marca   ESCAPE_HUMANO                 1.9s tokens=     0 costo=$0.0000 codigo=None REVISAR [FALLO LLM: [agente_orquestador] El modelo openai/gpt-4o-mini devolvió una salida que no cumple el contrato ClasificacionOficio: 1 validation error for ]
+🏃 View run B02-openai/gpt-4o-mini at: http://mlflow:5000/#/experiments/3/runs/f661ae6a97fc421196d61624f98b50d1
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+🏃 View run principal=openai/gpt-4o-mini at: http://mlflow:5000/#/experiments/3/runs/d603189f85984caf885a24ed3fdcc28e
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+🏃 View run benchmark-BM-12091720-092F at: http://mlflow:5000/#/experiments/3/runs/bca6c667150c4e24a84859b7be6eb053
+🧪 View experiment at: http://mlflow:5000/#/experiments/3
+# Impacto medido: comparación de modelos sobre oficios representativos
+- Corrida `BM-12091720-092F` · 2026-12-09 17:21 · **2 de 12 casos** por modelo (PRUEBA PARCIAL con `--limite`; no es el resultado final).
+- Cada caso recorre el grafo real de Especificación Técnica; el modelo evaluado redacta (principal) y el otro modelo del par audita (validación cruzada con dos modelos distintos).
+- Costo: tokens reales de ambos modelos × precios vigentes de la API de OpenRouter.
+- MLflow: experimento `compras-ti-benchmark`, corrida `bca6c667150c4e24a84859b7be6eb053` (http://localhost:5010).
+## Tabla comparativa
+| Modelo principal | Casos | Resultado correcto | Salidas de Escape | Fallos técnicos LLM | Marcas en documento final | Bitácora íntegra | Tiempo prom. (s) | Tokens prom. | Costo prom. (USD) | Costo total (USD) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `deepseek/deepseek-chat` | 2 | 2/2 (100 %) | 0 | 0 | 0 | 2/2 | 19.8 | 7,026 | $0.0026 | $0.0052 |
+| `openai/gpt-4o-mini` | 2 | 0/2 (0 %) | 2 | 1 | 0 | 2/2 | 6.4 | 2,311 | $0.0005 | $0.0011 |
+«Resultado correcto»: el caso fuera de alcance/incompleto activó la Salida de Escape, o el borrador se emitió sin marcas y con el código de insumo esperado (en software y servicios el código es opcional).
+## Detalle por caso
+| Caso | Categoría | Modelo principal | Estado | Código (esperado → obtenido) | Escape | Seg. | Tokens | Costo (USD) | Correcto |
+|---|---|---|---|---|---|---|---|---|---|
+| B01 | hardware | `deepseek/deepseek-chat` | PENDIENTE_REVISION_HUMANA | 70003 → 70003 | no | 16.2 | 6,190 | $0.0023 | ✓ |
+| B02 | software_con_marca | `deepseek/deepseek-chat` | PENDIENTE_REVISION_HUMANA | 73001 → 73001 | no | 23.3 | 7,861 | $0.0029 | ✓ |
+| B01 | hardware | `openai/gpt-4o-mini` | ESCAPE_HUMANO | 70003 → 70003 | sí | 11.0 | 4,622 | $0.0011 | ✗ |
+| B02 | software_con_marca | `openai/gpt-4o-mini` | ESCAPE_HUMANO | 73001 → — | sí | 1.9 | 0 | $0.0000 | ✗ |
+### Motivos de Salida de Escape
+- **B01** (`openai/gpt-4o-mini`): Inconsistencia con precedentes aprobados: Revisar las especificaciones del procesador y memoria RAM en comparación con el precedente ET-2025-014.; Evaluar la justificación de la adquisición en relación a las características técnicas propuestas.
+- **B02** (`openai/gpt-4o-mini`): [agente_orquestador] El modelo openai/gpt-4o-mini devolvió una salida que no cumple el contrato ClasificacionOficio: 1 validation error for ClasificacionOficio
+area_tecnica
+  Input should be 'ciberseguridad', 'infraestructura_nube', 'desarrollo_software' or 'soporte_hardware' [type=literal_error, in
+Reporte: /app/docs/evidencia/impacto_medido_prueba_2_casos.md
+2026/12/09 17:21:11 INFO mlflow.tracing.export.async_export_queue: Flushing the async trace logging queue before program exit. This may take a while...
+EXIT 0

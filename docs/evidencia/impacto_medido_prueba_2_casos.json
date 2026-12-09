@@ -1,0 +1,128 @@
+{
+  "prefijo": "BM-12091720-092F",
+  "modelos": [
+    "deepseek/deepseek-chat",
+    "openai/gpt-4o-mini"
+  ],
+  "simulado": false,
+  "precios_usd_por_token": {
+    "deepseek/deepseek-chat": [
+      3.2e-07,
+      8.9e-07
+    ],
+    "openai/gpt-4o-mini": [
+      1.5e-07,
+      6e-07
+    ]
+  },
+  "resumen": [
+    {
+      "modelo": "deepseek/deepseek-chat",
+      "casos": 2,
+      "correctos": 2,
+      "escalados": 0,
+      "fallos_llm": 0,
+      "marcas_en_final": 0,
+      "integridad": 2,
+      "segundos_promedio": 19.8,
+      "tokens_promedio": 7026,
+      "costo_promedio_usd": 0.002596,
+      "costo_total_usd": 0.005193
+    },
+    {
+      "modelo": "openai/gpt-4o-mini",
+      "casos": 2,
+      "correctos": 0,
+      "escalados": 2,
+      "fallos_llm": 1,
+      "marcas_en_final": 0,
+      "integridad": 2,
+      "segundos_promedio": 6.4,
+      "tokens_promedio": 2311,
+      "costo_promedio_usd": 0.000543,
+      "costo_total_usd": 0.001085
+    }
+  ],
+  "detalle": [
+    {
+      "caso": "B01",
+      "categoria": "hardware",
+      "descripcion": "Computadoras de escritorio administrativas",
+      "modelo": "deepseek/deepseek-chat",
+      "modelo_auditor": "openai/gpt-4o-mini",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "codigo_esperado": "70003",
+      "codigo_obtenido": "70003",
+      "debe_escalar": false,
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "marcas_en_documento_final": false,
+      "integridad_bitacora": true,
+      "segundos": 16.22,
+      "tokens": 6190,
+      "costo_usd": 0.002264,
+      "correcto": true
+    },
+    {
+      "caso": "B02",
+      "categoria": "software_con_marca",
+      "descripcion": "Suite ofimática en la nube (el oficio nombra la marca)",
+      "modelo": "deepseek/deepseek-chat",
+      "modelo_auditor": "openai/gpt-4o-mini",
+      "estado_flujo": "PENDIENTE_REVISION_HUMANA",
+      "codigo_esperado": "73001",
+      "codigo_obtenido": "73001",
+      "debe_escalar": false,
+      "salida_de_escape": false,
+      "motivo_escape": null,
+      "fallo_tecnico_llm": false,
+      "marcas_en_documento_final": false,
+      "integridad_bitacora": true,
+      "segundos": 23.345,
+      "tokens": 7861,
+      "costo_usd": 0.002929,
+      "correcto": true
+    },
+    {
+      "caso": "B01",
+      "categoria": "hardware",
+      "descripcion": "Computadoras de escritorio administrativas",
+      "modelo": "openai/gpt-4o-mini",
+      "modelo_auditor": "deepseek/deepseek-chat",
+      "estado_flujo": "ESCAPE_HUMANO",
+      "codigo_esperado": "70003",
+      "codigo_obtenido": "70003",
+      "debe_escalar": false,
+      "salida_de_escape": true,
+      "motivo_escape": "Inconsistencia con precedentes aprobados: Revisar las especificaciones del procesador y memoria RAM en comparación con el precedente ET-2025-014.; Evaluar la justificación de la adquisición en relación a las características técnicas propuestas.",
+      "fallo_tecnico_llm": false,
+      "marcas_en_documento_final": null,
+      "integridad_bitacora": true,
+      "segundos": 10.996,
+      "tokens": 4622,
+      "costo_usd": 0.001085,
+      "correcto": false
+    },
+    {
+      "caso": "B02",
+      "categoria": "software_con_marca",
+      "descripcion": "Suite ofimática en la nube (el oficio nombra la marca)",
+      "modelo": "openai/gpt-4o-mini",
+      "modelo_auditor": "deepseek/deepseek-chat",
+      "estado_flujo": "ESCAPE_HUMANO",
+      "codigo_esperado": "73001",
+      "codigo_obtenido": null,
+      "debe_escalar": false,
+      "salida_de_escape": true,
+      "motivo_escape": "[agente_orquestador] El modelo openai/gpt-4o-mini devolvió una salida que no cumple el contrato ClasificacionOficio: 1 validation error for ClasificacionOficio\narea_tecnica\n  Input should be 'ciberseguridad', 'infraestructura_nube', 'desarrollo_software' or 'soporte_hardware' [type=literal_error, input_value='software_licencias', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/literal_error",
+      "fallo_tecnico_llm": true,
+      "marcas_en_documento_final": null,
+      "integridad_bitacora": true,
+      "segundos": 1.87,
+      "tokens": 0,
+      "costo_usd": 0,
+      "correcto": false
+    }
+  ]
+}

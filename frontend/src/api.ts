@@ -373,6 +373,21 @@ async function descargar(url: string, cuerpo: unknown): Promise<DocumentoDescarg
   };
 }
 
+/** Descarga la exportación de la bitácora SHA-256 (GET autenticado; roles auditor y admin). */
+async function descargarBitacora(expedienteId: number, formato: "json" | "txt"): Promise<string> {
+  const respuesta = await crudo(`/api/expedientes/${expedienteId}/bitacora/exportar?formato=${formato}`);
+  const disposicion = respuesta.headers.get("Content-Disposition") ?? "";
+  const nombre = /filename="([^"]+)"/.exec(disposicion)?.[1] ?? `bitacora_${expedienteId}.${formato}`;
+  const enlace = document.createElement("a");
+  enlace.href = URL.createObjectURL(await respuesta.blob());
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(enlace.href), 10_000);
+  return nombre;
+}
+
 const consulta = (filtros: Record<string, string | boolean | undefined>) => {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(filtros)) if (v !== undefined && v !== "" && v !== false) q.set(k, String(v));
@@ -380,6 +395,7 @@ const consulta = (filtros: Record<string, string | boolean | undefined>) => {
 };
 
 export const api = {
+  exportarBitacora: descargarBitacora,
   iniciarSesion: async (username: string, password: string): Promise<Sesion> => {
     const r = await solicitar<{ access_token: string; expira_en: string; usuario: Usuario }>("/api/auth/login", {
       method: "POST",

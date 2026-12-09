@@ -27,4 +27,4 @@ COPY . /app
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python backend/manage.py migrate --noinput && python backend/manage.py runserver 0.0.0.0:8000"]
+CMD ["sh", "-c", "python backend/manage.py migrate --noinput && python backend/manage.py shell -c \"from core.models import CatalogoInsumo as C; from django.core.management import call_command as cc; C.objects.exists() or cc('seed_datos_ti')\" && python backend/manage.py runserver 0.0.0.0:8000"]

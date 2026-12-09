@@ -1,0 +1,13 @@
+
+> compras-ti-frontend@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 40 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.40 kB │ gzip:  0.27 kB
+dist/assets/index-CFApTX3v.css   28.42 kB │ gzip:  6.15 kB
+dist/assets/index-DI0Oy7zk.js   221.77 kB │ gzip: 66.54 kB
+✓ built in 935ms

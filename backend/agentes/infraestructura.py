@@ -322,6 +322,103 @@ class PublicadorKafka:
 
 # ============================================================================ MLflow
 _MLFLOW_CONFIGURADO = False
+_MLFLOW_REINTENTAR_DESDE = 0.0
+
+# USD por millón de tokens (entrada, salida) para el COSTO ESTIMADO de la traza; la clave se busca como subcadena
+# del id del modelo. Son valores de referencia: ajústelos con LLM_PRECIOS_USD_POR_MILLON='{"modelo": [ent, sal]}'.
+PRECIOS_REFERENCIA_USD_POR_MILLON: dict[str, tuple[float, float]] = {
+    "gpt-4o-mini": (0.15, 0.60), "deepseek-chat": (0.28, 0.42),
+    "haiku": (1.0, 5.0), "sonnet": (3.0, 15.0), "opus": (5.0, 25.0),
+}
+
+
+def _mlflow_alcanzable(uri: str, timeout: float = 1.5) -> bool:
+    """Sondeo TCP del servidor de seguimiento (los URI locales, p. ej. ``file:``, siempre se consideran válidos)."""
+    import socket
+    from urllib.parse import urlparse
+
+    u = urlparse(uri or "")
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return True
+    try:
+        with socket.create_connection((u.hostname, u.port or (443 if u.scheme == "https" else 80)), timeout):
+            return True
+    except OSError:
+        return False
+
+
+def precio_modelo(modelo: str) -> tuple[float, float] | None:
+    """Precio de referencia (USD por millón de tokens de entrada, salida) o None si el modelo no está en la tabla."""
+    tabla = dict(PRECIOS_REFERENCIA_USD_POR_MILLON)
+    try:
+        tabla.update({k: tuple(v) for k, v in json.loads(os.environ.get("LLM_PRECIOS_USD_POR_MILLON") or "{}").items()})
+    except Exception:
+        logger.warning("LLM_PRECIOS_USD_POR_MILLON no es un JSON válido; se usa la tabla de referencia")
+    modelo = (modelo or "").lower()
+    for clave in sorted(tabla, key=len, reverse=True):
+        if clave.lower() in modelo:
+            return float(tabla[clave][0]), float(tabla[clave][1])
+    return None
+
+
+def metricas_traza_expediente(estado_inicial: dict, estado: dict, latencia_ms: int) -> tuple[dict[str, Any], dict[str, float]]:
+    """Parámetros y métricas de la ejecución principal de un expediente, leídos de su bitácora: modelos,
+    latencia, tokens, costo estimado y resultado de la auditoría anti-sesgo."""
+    from core.models import BitacoraGobernanza
+
+    registros = list(BitacoraGobernanza.objects.filter(hash_actual__in=estado.get("hashes_bitacora") or []))
+    modelos: list[str] = []
+    tokens_entrada = tokens_salida = 0
+    costo, costo_completo = 0.0, True
+    for r in registros:
+        tokens_entrada += r.tokens_entrada
+        tokens_salida += r.tokens_salida
+        del_paso = [m.strip() for m in (r.modelo_llm or "").split(",") if m.strip() and m.strip() != "determinista"]
+        modelos.extend(del_paso)
+        if not del_paso or not (r.tokens_entrada or r.tokens_salida):
+            continue
+        precios = [precio_modelo(m) for m in del_paso]
+        if any(p is None for p in precios):
+            costo_completo = False
+        conocidos = [p for p in precios if p is not None]
+        if conocidos:  # un paso con varios modelos reparte sus tokens a partes iguales
+            costo += sum(r.tokens_entrada * p[0] + r.tokens_salida * p[1] for p in conocidos) / len(conocidos) / 1e6
+
+    antisesgo = "no_aplica"
+    expediente_id = estado_inicial.get("expediente_id")
+    if expediente_id and estado_inicial.get("oferta_id") is None:
+        aprobada = ExpedienteCompra.objects.filter(pk=expediente_id).values_list(
+            "auditoria_antisesgo_aprobada", flat=True).first()
+        antisesgo = "aprobado" if aprobada else "no_aprobado"
+    parametros = {
+        "modelos": ", ".join(dict.fromkeys(modelos)) or "determinista",
+        "antisesgo_resultado": antisesgo,
+        "costo_estimado_completo": costo_completo,
+    }
+    metricas = {
+        "latencia_ms": float(latencia_ms),
+        "latencia_llm_ms": float(sum(r.latencia_ms for r in registros)),
+        "tokens_entrada": float(tokens_entrada),
+        "tokens_salida": float(tokens_salida),
+        "costo_estimado_usd": round(costo, 6),
+        "ciclos_reredaccion": float(estado.get("ciclo_reredaccion", 0) or 0),
+        "salida_de_escape": float(bool(estado.get("salida_de_escape"))),
+    }
+    if antisesgo != "no_aplica":
+        metricas["antisesgo_aprobado"] = float(antisesgo == "aprobado")
+    return parametros, metricas
+
+
+def registrar_traza_expediente(corrida: "CorridaMLflow", estado_inicial: dict, estado: dict, latencia_ms: int) -> None:
+    """Registra en MLflow la traza de la ejecución principal. Nunca propaga errores: la observabilidad no puede
+    romper una solicitud (MLflow apagado, red caída o cualquier fallo al calcular las métricas)."""
+    try:
+        if not getattr(corrida, "activa", False):
+            return
+        parametros, metricas = metricas_traza_expediente(estado_inicial, estado, latencia_ms)
+        corrida.registrar(parametros, metricas)
+    except Exception:
+        logger.exception("No se pudo registrar la traza del expediente en MLflow")
 
 
 def configurar_mlflow() -> bool:
@@ -333,6 +430,15 @@ def configurar_mlflow() -> bool:
         return True
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "2")
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "15")
+    global _MLFLOW_REINTENTAR_DESDE
+    if time.monotonic() < _MLFLOW_REINTENTAR_DESDE:
+        return False
+    if not _mlflow_alcanzable(settings.MLFLOW_TRACKING_URI):
+        # Servidor apagado: no se reintenta durante un minuto para no demorar cada solicitud.
+        _MLFLOW_REINTENTAR_DESDE = time.monotonic() + 60
+        logger.warning("MLflow no responde en %s; se continúa sin trazas (la bitácora sigue activa)",
+                       settings.MLFLOW_TRACKING_URI)
+        return False
     try:
         import mlflow
         import mlflow.langchain  # noqa: F401  (registra el flavor de autolog)
@@ -379,9 +485,12 @@ class CorridaMLflow:
 
     def __exit__(self, tipo, valor, traza):
         if self.activa:
-            import mlflow
+            try:
+                import mlflow
 
-            mlflow.end_run(status="FAILED" if tipo else "FINISHED")
+                mlflow.end_run(status="FAILED" if tipo else "FINISHED")
+            except Exception:
+                logger.exception("No se pudo cerrar la corrida MLflow")
         return False
 
 
